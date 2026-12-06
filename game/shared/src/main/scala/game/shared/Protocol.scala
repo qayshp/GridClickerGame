@@ -10,7 +10,11 @@ case class Player(
   name: String,
   online: Boolean,
   points: Int,
-  upgrades: Set[String]
+  upgrades: Set[String],
+  combo: Int = 0,
+  lastEatTick: Int = -1000,
+  lastHitTick: Int = -1000,
+  overclock: Int = 0
 ) derives ReadWriter
 
 sealed trait ClientMsg derives ReadWriter
@@ -29,5 +33,6 @@ case class ServerState(
   eaten: List[FoodPos],
   wandered: List[FoodPos],
   monsters: List[Monster],
-  tick: Int
+  tick: Int,
+  wave: Int = 1
 ) derives ReadWriter

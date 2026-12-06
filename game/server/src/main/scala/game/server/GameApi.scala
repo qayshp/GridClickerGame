@@ -5,18 +5,18 @@ import java.net.URI
 import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.time.Duration
 import upickle.default.*
+import game.shared.{PlayerStore, SavedPlayerData}
 
-case class SavedPlayerData(x: Int, y: Int, points: Int, upgrades: String) derives ReadWriter
 case class SavePlayerDataReq(userId: String, x: Int, y: Int, points: Int, upgrades: String) derives ReadWriter
 
-object GameApi:
+object GameApi extends PlayerStore:
   private val apiBase       = s"http://localhost:${sys.env.getOrElse("API_PORT", "8080")}"
   private val requestTimeout = Duration.ofSeconds(5)
   private val client = HttpClient.newBuilder()
     .connectTimeout(requestTimeout)
     .build()
 
-  def loadPlayerData(userId: String): IO[Option[SavedPlayerData]] =
+  def load(userId: String): IO[Option[SavedPlayerData]] =
     if userId.isEmpty then IO.pure(None)
     else IO.blocking {
       val req = HttpRequest.newBuilder()
@@ -29,7 +29,7 @@ object GameApi:
       else None
     }.handleError(_ => None)
 
-  def savePlayerData(userId: String, x: Int, y: Int, points: Int, upgrades: Set[String]): IO[Unit] =
+  def save(userId: String, x: Int, y: Int, points: Int, upgrades: Set[String]): IO[Unit] =
     if userId.isEmpty then IO.unit
     else IO.blocking {
       val body = write(SavePlayerDataReq(userId, x, y, points, upgrades.mkString(",")))

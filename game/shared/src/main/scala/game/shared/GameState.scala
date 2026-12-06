@@ -1,21 +1,12 @@
-package game.server
+package game.shared
 
 import cats.effect.*
 import cats.effect.std.*
 import cats.syntax.all.*
-import game.shared.*
+import game.shared.Rules.*
 import upickle.default.*
 import scala.util.Random
 import scala.concurrent.duration.*
-
-val GRID_W      = 30
-val GRID_H      = 20
-val FOOD_COUNT  = 20
-val FOOD_POINTS = 5
-
-val UPGRADE_COSTS  = Map("pathfinder" -> 5, "sprint" -> 15, "bounty" -> 20, "magnet" -> 25, "repel" -> 30, "aura" -> 40, "blink" -> 60)
-val MONSTER_COUNT  = 3
-val MONSTER_DAMAGE = 5
 
 val PLAYER_COLORS = Vector(
   "#e74c3c", "#3498db", "#2ecc71", "#f39c12",
@@ -62,6 +53,7 @@ private case class ScheduledSave(
 )
 
 class GameState(
+  store:         PlayerStore,
   playersRef:    Ref[IO, Map[String, Player]],
   connsRef:      Ref[IO, Map[String, Queue[IO, Option[String]]]],
   connPlayersRef: Ref[IO, Map[String, ConnectionPlayer]],
@@ -90,7 +82,8 @@ class GameState(
                     eaten.map(p => FoodPos(p._1, p._2)),
                     wandered.map(p => FoodPos(p._1, p._2)),
                     monsters,
-                    ticks
+                    ticks,
+                    waveAt(ticks)
                   ))
       conns <- connsRef.get
       _     <- conns.values.toList.parTraverse_(_.tryOffer(Some(json)).void)
@@ -109,12 +102,17 @@ class GameState(
           case false => IO.unit
           case true =>
             val player = save.player
-            GameApi.savePlayerData(
+            // Keep Overclock in the existing upgrades string so it survives reconnects
+            // without a schema change; it is stripped again on load.
+            val persistedUpgrades =
+              if player.overclock > 0 then player.upgrades + s"overclock:${player.overclock}"
+              else player.upgrades
+            store.save(
               save.userId,
               player.x,
               player.y,
               player.points,
-              player.upgrades
+              persistedUpgrades
             )
         }
 
@@ -183,7 +181,7 @@ class GameState(
                      else connId
       for
         alreadyLoaded <- playersRef.get.map(_.contains(playerId))
-        saved         <- if alreadyLoaded then IO.pure(None) else GameApi.loadPlayerData(userId)
+        saved         <- if alreadyLoaded then IO.pure(None) else store.load(userId)
         joined <- lifecycleMutex.lock.surround {
           for
             stillConnected <- connsRef.get.map(_.contains(connId))
@@ -194,7 +192,10 @@ class GameState(
                                  connId,
                                  ConnectionPlayer(playerId, Option(userId).filter(_.nonEmpty))
                                ))
-                          existing <- playersRef.get.map(_.get(playerId))
+                          allPlayers  <- playersRef.get
+                          existing     = allPlayers.get(playerId)
+                          foodNow     <- foodRef.get
+                          monstersNow <- monstersRef.get
                           _ <- existing match
                                  case Some(p) =>
                                    playersRef.update(_.updated(playerId, p.copy(name = name, online = true)))
@@ -205,11 +206,24 @@ class GameState(
                                      safeName = name.take(12).trim match
                                        case "" => "Player"
                                        case n  => n
-                                     sx        = saved.map(_.x).getOrElse(GRID_W / 2)
-                                     sy        = saved.map(_.y).getOrElse(GRID_H / 2)
+                                     spawnPos  = spawnOne(allPlayers, foodNow ++ monstersNow.map(m => (m.x, m.y))).getOrElse((GRID_W / 2, GRID_H / 2))
+                                     savedPos  = saved.filter { s =>
+                                                   allPlayers.values.forall(p => p.x != s.x || p.y != s.y) &&
+                                                   !foodNow.contains((s.x, s.y)) &&
+                                                   !monstersNow.exists(m => m.x == s.x && m.y == s.y)
+                                                 }.map(s => (s.x, s.y))
+                                     pos       = savedPos.getOrElse(spawnPos)
+                                     sx        = pos._1
+                                     sy        = pos._2
                                      sp        = saved.map(_.points).getOrElse(0)
-                                     su        = saved.map(_.upgrades).getOrElse("").split(",").filter(_.nonEmpty).toSet
-                                     p         = Player(playerId, sx, sy, color, safeName, online = true, points = sp, upgrades = su)
+                                     // A saved "overclock:<level>" token preserves the repeatable
+                                     // upgrade without a database migration; strip it before play.
+                                     rawUpgrades = saved.map(_.upgrades).getOrElse("").split(",").filter(_.nonEmpty).toSet
+                                     savedOverclock = rawUpgrades.collectFirst {
+                                       case u if u.startsWith("overclock:") => u.stripPrefix("overclock:").toIntOption
+                                     }.flatten.getOrElse(0)
+                                     su        = rawUpgrades.filterNot(_.startsWith("overclock:"))
+                                     p         = Player(playerId, sx, sy, color, safeName, online = true, points = sp, upgrades = su, combo = 0, lastEatTick = -1000, lastHitTick = -1000, overclock = savedOverclock)
                                      _        <- playersRef.update(_.updated(playerId, p))
                                    yield ()
                         yield true
@@ -225,7 +239,6 @@ class GameState(
       IO.unit
 
     case ClientMsg.BuyUpgrade(upgradeId) =>
-      val cost = UPGRADE_COSTS.getOrElse(upgradeId, Int.MaxValue)
       for
         connPlayers <- connPlayersRef.get
         changed <- connPlayers.get(connId) match
@@ -233,21 +246,32 @@ class GameState(
                      case Some(connection) =>
                        playersRef.modify { players =>
                          players.get(connection.playerId) match
-                           case Some(player)
-                               if player.online &&
-                                  player.points >= cost &&
-                                  !player.upgrades.contains(upgradeId) =>
-                             val upgraded = player.copy(
-                               points   = player.points - cost,
-                               upgrades = player.upgrades + upgradeId
-                             )
-                             (players.updated(connection.playerId, upgraded), true)
+                           case Some(player) if player.online =>
+                             val repeatable = upgradeId == "overclock"
+                             val cost       =
+                               if repeatable then overclockCost(player.overclock)
+                               else UPGRADE_COSTS.getOrElse(upgradeId, Int.MaxValue)
+                             val owned = !repeatable && player.upgrades.contains(upgradeId)
+                             if player.points >= cost && !owned then
+                               val upgraded =
+                                 if repeatable then
+                                   player.copy(
+                                     points     = player.points - cost,
+                                     overclock  = player.overclock + 1
+                                   )
+                                 else
+                                   player.copy(
+                                     points   = player.points - cost,
+                                     upgrades = player.upgrades + upgradeId
+                                   )
+                               (players.updated(connection.playerId, upgraded), true)
+                             else (players, false)
                            case _ => (players, false)
                        }
         _ <- if changed then broadcastCurrent() else IO.unit
       yield ()
 
-  private def movePlayer(playerId: String, dx: Int, dy: Int): IO[Unit] =
+  private def movePlayer(playerId: String, dx: Int, dy: Int, tick: Int): IO[Unit] =
     for
       food <- foodRef.get
       move <- playersRef.modify { players =>
@@ -257,15 +281,18 @@ class GameState(
                     val ny = (player.y + dy).max(0).min(GRID_H - 1)
                     if nx == player.x && ny == player.y then (players, None)
                     else
-                      val ateFood   = food.contains((nx, ny))
-                      val foodBonus = if !ateFood then 0
-                                      else if player.upgrades.contains("bounty") then FOOD_POINTS * 2
-                                      else FOOD_POINTS
-                      val moved = player.copy(
-                        x = nx,
-                        y = ny,
-                        points = player.points + 1 + foodBonus
-                      )
+                      val ateFood = food.contains((nx, ny))
+                      val moved =
+                        if ateFood then
+                          val streak = nextCombo(player.combo, player.lastEatTick, tick)
+                          player.copy(
+                            x = nx,
+                            y = ny,
+                            points = player.points + 1 + pelletValue(waveAt(tick), player.upgrades, streak, player.overclock),
+                            combo = streak,
+                            lastEatTick = tick
+                          )
+                        else player.copy(x = nx, y = ny, points = player.points + 1)
                       (players.updated(playerId, moved), Some((nx, ny, ateFood)))
                   case _ => (players, None)
               }
@@ -298,7 +325,7 @@ class GameState(
     yield ()
 
   // Collect any food adjacent to p (aura upgrade)
-  private def applyAura(p: Player): IO[Unit] =
+  private def applyAura(p: Player, tick: Int): IO[Unit] =
     val adjacent = Set(
       (p.x - 1, p.y), (p.x + 1, p.y),
       (p.x, p.y - 1), (p.x, p.y + 1)
@@ -315,10 +342,12 @@ class GameState(
                               awarded <- playersRef.modify { players =>
                                            players.get(p.id) match
                                              case Some(current) if current.online =>
-                                               val bonus =
-                                                 if current.upgrades.contains("bounty") then FOOD_POINTS * 2
-                                                 else FOOD_POINTS
-                                               val updated = current.copy(points = current.points + bonus)
+                                               val streak = nextCombo(current.combo, current.lastEatTick, tick)
+                                               val updated = current.copy(
+                                                 points = current.points + pelletValue(waveAt(tick), current.upgrades, streak, current.overclock),
+                                                 combo = streak,
+                                                 lastEatTick = tick
+                                               )
                                                (players.updated(p.id, updated), true)
                                              case _ => (players, false)
                                          }
@@ -344,7 +373,7 @@ class GameState(
         if otherFood.contains(newPos) then food   // blocked — leave in place
         else otherFood + newPos
 
-  private def moveMonsters(): IO[Unit] =
+  private def moveMonsters(tick: Int): IO[Unit] =
     for
       ps <- playersRef.get
       online    = ps.values.filter(_.online).toVector
@@ -378,7 +407,13 @@ class GameState(
       mPos    = ms.map(m => (m.x, m.y)).toSet
       food   <- foodRef.get
       curPs  <- playersRef.get
-      hitList = curPs.values.filter(p => p.online && mPos.contains((p.x, p.y))).toList
+      // A hit knocks the player to a free neighbouring cell and grants a short grace
+      // period, so standing on a monster cannot drain points every tick.
+      hitList = curPs.values.filter { p =>
+                  p.online &&
+                  mPos.contains((p.x, p.y)) &&
+                  tick - p.lastHitTick > Rules.HIT_GRACE_TICKS
+                }.toList
       _      <- hitList.traverse_ { p =>
                    if p.upgrades.contains("blink") then
                      // Teleport to a random free cell (excludes players, food, and monster positions)
@@ -389,27 +424,64 @@ class GameState(
                          playersRef.update { players =>
                            players.get(p.id) match
                              case Some(current) if current.online =>
-                               players.updated(p.id, current.copy(x = tx, y = ty))
+                               players.updated(p.id, current.copy(x = tx, y = ty, lastHitTick = tick))
                              case _ => players
                          }
                    else
                      playersRef.update { players =>
                        players.get(p.id) match
                          case Some(current) if current.online =>
+                           val blocked = players.values.filter(_.id != p.id).map(q => (q.x, q.y)).toSet ++ mPos ++ food
+                           val neighbours = Random.shuffle(List(
+                             (current.x + 1, current.y), (current.x - 1, current.y),
+                             (current.x, current.y + 1), (current.x, current.y - 1),
+                             (current.x + 1, current.y + 1), (current.x - 1, current.y - 1),
+                             (current.x + 1, current.y - 1), (current.x - 1, current.y + 1)
+                           )).filter { case (x, y) =>
+                             x >= 0 && x < GRID_W && y >= 0 && y < GRID_H && !blocked.contains((x, y))
+                           }
+                           val fallback  = spawnOne(players - p.id, mPos ++ food)
+                           val (nx, ny)  = neighbours.headOption.orElse(fallback).getOrElse((current.x, current.y))
                            players.updated(
                              p.id,
-                             current.copy(points = (current.points - MONSTER_DAMAGE).max(0))
+                             current.copy(
+                               points = (current.points - monsterDamage(current.upgrades)).max(0),
+                               combo = 0,
+                               x = nx,
+                               y = ny,
+                               lastHitTick = tick
+                             )
                            )
                          case _ => players
                      }
                  }
     yield ()
 
+  /** Add one monster per wave, avoiding cells already taken by players, food or monsters. */
+  private def spawnWave(wave: Int): IO[Unit] =
+    for
+      ps     <- playersRef.get
+      food   <- foodRef.get
+      ms     <- monstersRef.get
+      target  = targetMonsters(wave)
+      fresh   = if ms.size >= target then ms
+                else
+                  val occupied = ps.values.map(p => (p.x, p.y)).toSet ++ ms.map(m => (m.x, m.y)).toSet ++ food
+                  val free = for
+                    x <- (0 until GRID_W).toVector
+                    y <- (0 until GRID_H).toVector
+                    if !occupied.contains((x, y))
+                  yield (x, y)
+                  ms ++ Random.shuffle(free).take(target - ms.size).map((x, y) => Monster(x, y))
+      _ <- monstersRef.set(fresh)
+    yield ()
+
   def tick(): IO[Unit] =
     for
-      _    <- tickCountRef.update(_ + 1)
+      currentTick <- tickCountRef.updateAndGet(_ + 1)
       _    <- eatenRef.set(Nil)
       _    <- wanderRef.set(Nil)
+      _    <- if currentTick % TICKS_PER_WAVE == 0 then spawnWave(waveAt(currentTick)) else IO.unit
       ps   <- playersRef.get
       food <- foodRef.get   // snapshot for pathfinder direction
       _    <- ps.values.toList.filter(_.online).traverse_ { p =>
@@ -417,16 +489,16 @@ class GameState(
                   if p.upgrades.contains("pathfinder") then dirTowardFood(p, food, DIRS)
                   else DIRS(Random.nextInt(DIRS.size))
                 val steps = if p.upgrades.contains("sprint") then 2 else 1
-                List.fill(steps)(()).traverse_(_ => movePlayer(p.id, dx, dy))
+                List.fill(steps)(()).traverse_(_ => movePlayer(p.id, dx, dy, currentTick))
               }
       ps2  <- playersRef.get   // re-read after moves for accurate positions
       // Aura: collect adjacent food for each aura player
-      _    <- ps2.values.toList.filter(p => p.online && p.upgrades.contains("aura")).traverse_(applyAura)
+      _    <- ps2.values.toList.filter(p => p.online && p.upgrades.contains("aura")).traverse_(applyAura(_, currentTick))
       // Magnet: pull second-closest pellet one step toward each owner
       _    <- ps2.values.toList.filter(p => p.online && p.upgrades.contains("magnet")).traverse_ { p =>
                 foodRef.update(applyMagnet(p, _))
               }
-      _    <- moveMonsters()
+      _    <- moveMonsters(currentTick)
       _    <- wanderOneFood()
       _    <- broadcastCurrent()
     yield ()
@@ -435,17 +507,39 @@ class GameState(
     val freshFood = initialFood(FOOD_COUNT)
     for
       _ <- playersRef.update { ps =>
-             ps.view.mapValues { p =>
-               val (nx, ny) = (Random.nextInt(GRID_W), Random.nextInt(GRID_H))
-               p.copy(points = 0, upgrades = Set.empty, x = nx, y = ny)
+             val cells = Random.shuffle(
+               for
+                 x <- (0 until GRID_W).toVector
+                 y <- (0 until GRID_H).toVector
+               yield (x, y)
+             )
+             ps.toList.zipWithIndex.map { case ((id, p), idx) =>
+               val (nx, ny) = cells(idx % cells.size)
+               id -> p.copy(
+                 points     = 0,
+                 upgrades   = Set.empty,
+                 combo      = 0,
+                 overclock  = 0,
+                 lastEatTick = -1000,
+                 lastHitTick = -1000,
+                 x = nx,
+                 y = ny
+               )
              }.toMap
            }
       _ <- foodRef.set(freshFood)
       _ <- eatenRef.set(Nil)
       _ <- wanderRef.set(Nil)
-      _ <- monstersRef.set(
-             List.fill(MONSTER_COUNT)(Monster(Random.nextInt(GRID_W), Random.nextInt(GRID_H)))
-           )
+      _ <- playersRef.get.flatMap { ps =>
+             val taken  = ps.values.map(p => (p.x, p.y)).toSet ++ freshFood
+             val placed = (0 until MONSTER_COUNT).foldLeft((List.empty[Monster], taken)) {
+               case ((acc, occ), _) =>
+                 spawnOne(Map.empty, occ) match
+                   case Some((mx, my)) => (acc :+ Monster(mx, my), occ + ((mx, my)))
+                   case None           => (acc, occ)
+             }
+             monstersRef.set(placed._1)
+           }
       _ <- tickCountRef.set(0)
       _ <- broadcastCurrent()
     yield ()
@@ -453,8 +547,11 @@ class GameState(
   def startTickLoop(): IO[Nothing] =
     (IO.sleep(1.second) *> tick()).foreverM
 
+  /** Snapshot of the current players, used by the solo-mode bot loop. */
+  def playersSnapshot: IO[Map[String, Player]] = playersRef.get
+
 object GameState:
-  def make: IO[GameState] =
+  def make(store: PlayerStore): IO[GameState] =
     for
       players    <- Ref.of[IO, Map[String, Player]](Map.empty)
       conns      <- Ref.of[IO, Map[String, Queue[IO, Option[String]]]](Map.empty)
@@ -468,4 +565,4 @@ object GameState:
       initMs      = List.fill(MONSTER_COUNT)(Monster(Random.nextInt(GRID_W), Random.nextInt(GRID_H)))
       monsters   <- Ref.of[IO, List[Monster]](initMs)
       tickCount  <- Ref.of[IO, Int](0)
-    yield GameState(players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount)
+    yield GameState(store, players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount)

@@ -12,7 +12,10 @@ lazy val shared = crossProject(JSPlatform, JVMPlatform)
   .crossType(CrossType.Pure)
   .in(file("shared"))
   .settings(
-    libraryDependencies += "com.lihaoyi" %%% "upickle" % "3.3.1"
+    libraryDependencies ++= Seq(
+      "com.lihaoyi"    %%% "upickle"     % "3.3.1",
+      "org.typelevel" %%% "cats-effect" % "3.5.7"
+    )
   )
 
 lazy val client = project

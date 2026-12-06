@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>Pixel Grid — Cooperative Game</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%230d0d1a'/><rect x='3' y='3' width='4' height='4' fill='%23e74c3c'/><rect x='9' y='9' width='4' height='4' fill='%23ffe84d'/></svg>">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -74,7 +75,7 @@
     /* Shop panel */
     #shop-panel {
       display: none;
-      flex-direction: column;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
       align-items: stretch;
       gap: 4px;
       margin-top: 6px;
@@ -86,6 +87,7 @@
       width: 100%;
     }
     .shop-label {
+      grid-column: 1 / -1;
       font-size: 10px;
       letter-spacing: 2px;
       color: #4444aa;
@@ -131,6 +133,15 @@
     #upgrade-blink-btn { color: #00ccee; border: 1px solid #004455; }
     #upgrade-blink-btn:hover:not(:disabled) { border-color: #00ccee; }
     #upgrade-blink-btn[data-state="owned"] { border-color: #00ccee; opacity: 1; }
+    #upgrade-ward-btn { color: #9fb4ff; border: 1px solid #223366; }
+    #upgrade-ward-btn:hover:not(:disabled) { border-color: #9fb4ff; }
+    #upgrade-ward-btn[data-state="owned"] { border-color: #9fb4ff; opacity: 1; }
+    #upgrade-feast-btn { color: #ff77aa; border: 1px solid #662244; }
+    #upgrade-feast-btn:hover:not(:disabled) { border-color: #ff77aa; }
+    #upgrade-feast-btn[data-state="owned"] { border-color: #ff77aa; opacity: 1; }
+    #upgrade-overclock-btn { color: #ffd166; border: 1px solid #665522; }
+    #upgrade-overclock-btn:hover:not(:disabled) { border-color: #ffd166; }
+    #upgrade-overclock-btn[data-state="owned"] { border-color: #ffd166; opacity: 1; }
 
     #reset-btn {
       display: block;
@@ -214,15 +225,19 @@
     <button id="upgrade-sprint-btn"     class="upgrade-btn" disabled>Sprint ⚡  —  15 pts</button>
     <button id="upgrade-bounty-btn"     class="upgrade-btn" disabled>Bounty ✦  —  20 pts</button>
     <button id="upgrade-magnet-btn"     class="upgrade-btn" disabled>Magnet ◆  —  25 pts</button>
-    <button id="upgrade-aura-btn"       class="upgrade-btn" disabled>Aura ◉  —  40 pts</button>
     <button id="upgrade-repel-btn"      class="upgrade-btn" disabled>Repel ⊗  —  30 pts</button>
+    <button id="upgrade-ward-btn"       class="upgrade-btn" disabled>Ward ▣  —  35 pts</button>
+    <button id="upgrade-aura-btn"       class="upgrade-btn" disabled>Aura ◉  —  40 pts</button>
+    <button id="upgrade-feast-btn"      class="upgrade-btn" disabled>Feast ✹  —  55 pts</button>
     <button id="upgrade-blink-btn"      class="upgrade-btn" disabled>Blink ◈  —  60 pts</button>
+    <button id="upgrade-overclock-btn" class="upgrade-btn" disabled>Overclock ⟳  —  60 pts</button>
   </div>
   <div id="leaderboard"></div>
   <button id="reset-btn">⟳ Reset Game</button>
   <footer>
     Players move automatically every second &nbsp;·&nbsp;
-    Eat yellow pellets for bonus points &nbsp;·&nbsp;
+    Chain pellets for combo bonuses &nbsp;·&nbsp;
+    Survive a new wave every minute &nbsp;·&nbsp;
     Built with <span>Scala + Scala.js</span>
   </footer>
   <script src="/main.js"></script>

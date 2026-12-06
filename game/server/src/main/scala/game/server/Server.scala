@@ -17,7 +17,7 @@ object Server extends IOApp:
   def run(args: List[String]): IO[ExitCode] =
     val port = sys.env.get("SCALA_PORT").flatMap(_.toIntOption).getOrElse(8081)
     for
-      state <- GameState.make
+      state <- GameState.make(GameApi)
       _ <- IO.println(s"Starting Scala WebSocket server on port $port")
       _ <- state.startTickLoop().start
       _ <- EmberServerBuilder.default[IO]

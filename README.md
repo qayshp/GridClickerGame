@@ -1,6 +1,6 @@
 # Pixel Grid Game
 
-A cooperative/competitive real-time pixel art game built with **Scala.js** (frontend) and **http4s + Cats Effect** (backend), running over WebSockets.
+A cooperative/competitive real-time pixel art game built with **Scala.js** (frontend) and **http4s + Cats Effect** (backend), running over WebSockets. The simulation is shared Scala code, so the same rules also run in the browser for solo practice when no server is reachable.
 
 ---
 
@@ -8,9 +8,11 @@ A cooperative/competitive real-time pixel art game built with **Scala.js** (fron
 
 Players auto-move every second — no keyboard input needed. Your goal is to rack up points by eating food pellets while avoiding monsters.
 
-- **Yellow pellets** are food. Your player drifts toward the nearest one automatically.
-- **Monsters** (marked `M`) roam the grid, occasionally chasing players. Getting caught costs you **5 points**.
-- **Score** accumulates from eating food. Spend points in the Shop to buy upgrades.
+- **Yellow pellets** are food. Movement is automatic; the Pathfinder upgrade steers your player toward the nearest pellet.
+- **Monsters** (red blocks with eyes) roam the grid, occasionally chasing players. Getting caught costs you **5 points** (2 with Ward), breaks your combo, and knocks you to a free neighbouring cell.
+- **Combos** — eat pellets within two ticks of each other to build a streak. Each step adds **+2 points per pellet**, up to **+12**. The streak is drawn above your player.
+- **Waves** — a new wave begins every 60 seconds. Each wave adds another monster (maximum 8) and makes pellets worth one more base point (the base caps at 10). Push it higher with Overclock. A banner marks each new wave.
+- **Score** accumulates from moving and eating. Spend points in the Shop to buy upgrades.
 
 ---
 
@@ -20,13 +22,17 @@ Players auto-move every second — no keyboard input needed. Your goal is to rac
 |---|---|---|
 | Pathfinder ★ | 5 pts | Actively navigates toward the nearest food pellet |
 | Sprint ⚡ | 15 pts | Moves 2 squares per tick, consuming both cells |
-| Bounty ✦ | 20 pts | Food pays 10 pts instead of 5 |
-| Magnet ◆ | 25 pts | Pulls the nearest pellet 1 step closer each tick |
+| Bounty ✦ | 20 pts | Doubles the value of every pellet |
+| Magnet ◆ | 25 pts | Pulls a pellet 1 step closer each tick |
 | Repel ⊗ | 30 pts | Pushes monsters away if they come within 3 squares |
-| Aura ◉ | 40 pts | Auto-eats any food in the 8 adjacent cells after moving |
+| Ward ▣ | 35 pts | Monster hits cost 2 points instead of 5 |
+| Aura ◉ | 40 pts | Auto-eats adjacent food after moving |
+| Feast ✹ | 55 pts | Food is worth 50% more |
 | Blink ◈ | 60 pts | Teleports you to a safe cell instead of taking monster damage |
+| Overclock ⟳ | 60 pts, +50% per level | Repeatable: +1 point per pellet at every level |
 
-Upgrades are permanent for the session. Multiple upgrades stack.
+Upgrades are permanent for the session and stack. Overclock is the endless sink: each level
+costs 50% more than the last, so there is always a next purchase.
 
 ---
 
@@ -34,19 +40,23 @@ Upgrades are permanent for the session. Multiple upgrades stack.
 
 - **Colored squares** — players. Each player gets a unique color.
 - **Yellow dots** — food pellets.
-- **Red `M`** — monsters.
+- **Red blocks with eyes** — monsters.
+- **`×N`** above a player — current combo streak.
 - **Corner badges** on a player square indicate upgrades:
   - ★ top-right (Pathfinder) · ◆ top-left (Magnet) · ⚡ bottom-right (Sprint) · ✦ bottom-left (Bounty)
 - **Rings** around a player square:
   - Green inner ring — Aura
   - Blue middle ring — Repel
   - Teal outer ring — Blink
+  - Pale steel inset ring — Ward
+- **Rose pip** at the bottom of a player square — Feast
+- **Wave badge** in the bottom-left of the canvas, plus a banner when a new wave starts.
 
 ---
 
 ## Reset
 
-The **⟳ Reset Game** button (below the leaderboard) resets all players' scores and upgrades, respawns food and monsters, and restarts the tick counter. A confirmation dialog appears before anything happens.
+The **⟳ Reset Game** button (below the leaderboard) resets all players' scores, combos, and upgrades, respawns food and monsters, resets the wave, and restarts the tick counter. A confirmation dialog appears before anything happens.
 
 ---
 
@@ -56,10 +66,15 @@ The **⟳ Reset Game** button (below the leaderboard) resets all players' scores
 |---|---|
 | Game client | Scala.js 1.18 + scalajs-dom |
 | Game server | Scala 3.3, http4s-ember, Cats Effect 3, WebSockets |
+| Shared simulation | Scala 3 `shared` module (waves, combos, upgrades) |
 | API server | Node.js + Express |
-| Auth | Replit Auth (OpenID Connect) |
-| Database | PostgreSQL (player persistence) |
+| Auth | Replit Auth (OpenID Connect) — guest play needs no login |
+| Database | PostgreSQL (optional player persistence) |
 | Build | SBT + pnpm monorepo |
+
+The bundled sign-in is Replit's OIDC provider. On Fly/Render/Railway it needs
+the issuer/client swapped for that provider (or run guest-only, which needs no
+API, database, or login).
 
 ---
 
@@ -103,4 +118,44 @@ The production build runs the optimized Scala.js linker before Vite, so it is
 self-contained on a fresh checkout.
 
 Run `pnpm build` from the repository root to validate TypeScript, build both
-services, link the Scala.js client, and compile the Scala server.
+services, link the Scala.js client, and compile the Scala server. On a 4 GB
+machine, stop the game server first: the Scala.js linker and a running JVM
+together can exceed available memory.
+
+### Solo practice
+
+If `/ws` is unreachable — for example on a static host — the client starts a
+local solo match instead. It boots the same shared `GameState` used by the JVM
+server, adds two bots (Nova and Rex), and drives the existing canvas and shop.
+No server or database is required.
+
+### Deployment
+
+- **Static solo build (live):** run `deploy/sites/prepare.sh` (builds the
+  client and strips the source map Sites rejects), then deploy
+  `artifacts/pixel-game/dist/public` with the worker in `deploy/sites/` to
+  Freebuff Sites. The live site is
+  https://pixel-grid-3q91gr.freebuff.site (preview:
+  https://pixel-grid-3q91gr-preview.freebuff.site). Freebuff Sites only runs
+  static assets and Workers, so this URL plays solo practice.
+- **Connecting the static page to a separate game server:** append
+  `?ws=wss://your-host/ws` to the static URL. Without it the client uses the
+  page's own origin and falls back to solo practice when the socket fails.
+- **Full multiplayer:** run the Scala server on a container host that supports
+  long-lived WebSockets. Guest play needs no database; the Express API plus
+  PostgreSQL/OIDC are only needed for sign-in and saved progress. A small
+  always-on instance runs about $2–7/month (for example Fly.io 256–512 MB,
+  Render paid, or Railway); the static solo site above is free.
+
+## Hosting Costs
+
+| What | Cost |
+|---|---|
+| Static solo site (Freebuff Sites) | **$0** |
+| Guest multiplayer, Fly.io 256 MB | ≈ **$2.19/month** (within the $5 free usage allowance) |
+| Guest multiplayer, Fly.io 512 MB | ≈ **$3.69/month** |
+| Render | Free tier sleeps; ≈ **$7/month** always-on |
+| Railway | **$5/month minimum** (usage can exceed it) |
+| Koyeb | Free tier with card, sleeps when idle |
+| Login + saved progress | Add PostgreSQL (free tier possible) and swap the Replit OIDC issuer |
+| Custom domain | Optional, typically $10–15/year |

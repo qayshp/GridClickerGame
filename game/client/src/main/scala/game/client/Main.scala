@@ -23,11 +23,15 @@ object Main:
   var food: List[FoodPos]           = Nil
   var monsters: List[Monster]       = Nil
   var tickCount: Int                = 0
+  var wave: Int                     = 1
+  var lastWave: Int                 = 0
+  var waveBannerStart: Double       = 0.0
   var eatAnims: List[EatAnim]       = Nil
   var wanderAnims: List[WanderAnim] = Nil
   var animating: Boolean            = false
   var myId: String  = ""
   var ws: WebSocket = null
+  var soloSession: SoloSession = null
 
   def computeCell(): Int =
     val availW = dom.window.innerWidth.toInt - 4
@@ -90,9 +94,19 @@ object Main:
     status: dom.Element
   ): Unit =
     val proto = if dom.window.location.protocol == "https:" then "wss:" else "ws:"
-    val wsUrl = s"${proto}//${dom.window.location.host}/ws"
+    // `?ws=wss://host/ws` lets the static build talk to a separately hosted
+    // game server; without it the socket uses the page's own origin.
+    val params     = new dom.URLSearchParams(dom.window.location.search)
+    val wsOverride = Option(params.get("ws")).filter(u => u.startsWith("ws://") || u.startsWith("wss://"))
+    val wsUrl      = wsOverride.getOrElse(s"${proto}//${dom.window.location.host}/ws")
 
-    ws = new WebSocket(wsUrl)
+    // A static deployment flags itself as solo-only (see deploy/sites/prepare.sh),
+    // so the page starts the shared simulation in the browser immediately instead
+    // of attempting a WebSocket handshake that cannot succeed there. `?ws=` still
+    // opts back into a separately hosted server.
+    val soloFlag   = js.Dynamic.global.selectDynamic("__pixelGridSolo")
+    val staticSolo = wsOverride.isEmpty && !js.isUndefined(soloFlag) && soloFlag.asInstanceOf[Boolean]
+
     var heartbeatTimer = 0
 
     // Wire up the shop buttons
@@ -117,24 +131,21 @@ object Main:
     val blBtn = dom.document.getElementById("upgrade-blink-btn")
     if blBtn != null then
       blBtn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("blink")))
+    val ocBtn = dom.document.getElementById("upgrade-overclock-btn")
+    if ocBtn != null then
+      ocBtn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("overclock")))
     val rstBtn = dom.document.getElementById("reset-btn")
     if rstBtn != null then
       rstBtn.addEventListener("click", (_: dom.Event) =>
-        if dom.window.confirm("Reset the game? All scores, upgrades, food, and monsters will be reset for everyone.") then
+        if dom.window.confirm("Reset the game? All scores, upgrades, food, monsters and waves will be reset for everyone.") then
           send(ClientMsg.Reset())
       )
 
-    ws.onopen = (_: Event) =>
-      myId = if userId.nonEmpty then userId
-             else s"p-${(js.Math.random() * 0xFFFFFFF).toInt.toHexString}"
-      send(ClientMsg.Join(playerName, myId, userId))
-      heartbeatTimer = dom.window.setInterval(() => send(ClientMsg.Heartbeat()), 30000)
-      val shopPanel = dom.document.getElementById("shop-panel")
-      if shopPanel != null then
-        shopPanel.asInstanceOf[html.Div].style.display = "flex"
+    var gotState = false
 
-    ws.onmessage = (e: MessageEvent) =>
-      val state      = read[ServerState](e.data.toString)
+    def applyState(raw: String): Unit =
+      gotState = true
+      val state      = read[ServerState](raw)
       val now        = dom.window.performance.now()
       val newEats    = state.eaten.map(f => EatAnim(f.x, f.y, now))
       val newWanders = state.wandered.map(f => WanderAnim(f.x, f.y, now))
@@ -143,6 +154,9 @@ object Main:
       food      = state.food
       monsters  = state.monsters
       tickCount = state.tick
+      wave      = state.wave
+      if lastWave > 0 && state.wave > lastWave then waveBannerStart = now
+      if state.wave > lastWave then lastWave = state.wave
 
       if newEats.nonEmpty || newWanders.nonEmpty then
         eatAnims    = eatAnims.filter(a => now - a.startMs < ANIM_DUR) ++ newEats
@@ -151,21 +165,63 @@ object Main:
 
       updateLeaderboard(state.players)
       players.get(myId).foreach { me =>
-        val pts = s"${me.points} pts"
+        val pts   = s"${me.points} pts"
+        val combo = if me.combo >= 2 then s"  •  ×${me.combo} combo" else ""
         status.textContent =
-          if userId.isEmpty then s"Guest  •  $pts  •  login to save"
-          else s"Playing as: $playerName  •  $pts"
+          if soloSession != null then s"Solo practice  •  $pts$combo  •  Wave $wave"
+          else if userId.isEmpty then s"Guest  •  $pts$combo  •  Wave $wave  •  login to save"
+          else s"$playerName  •  $pts$combo  •  Wave $wave"
         updateShopUI(me)
       }
 
       renderFrame(ctx, canvas)
 
-    ws.onclose = (_: Event) =>
-      if heartbeatTimer != 0 then dom.window.clearInterval(heartbeatTimer)
-      status.textContent = "Disconnected. Refresh to reconnect."
+    var soloStarted = false
+    def startSolo(): Unit =
+      if !soloStarted then
+        soloStarted = true
+        if ws != null then try ws.close() catch case _: Throwable => ()
+        myId = "solo"
+        val loginBtn = dom.document.getElementById("login-btn")
+        if loginBtn != null then loginBtn.asInstanceOf[html.Anchor].style.display = "none"
+        val shopPanel = dom.document.getElementById("shop-panel")
+        if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "grid"
+        status.textContent = "Starting solo practice…"
+        soloSession = new SoloSession(playerName, applyState)
+        soloSession.start()
 
-    ws.onerror = (_: Event) =>
-      status.textContent = "Connection error."
+    if staticSolo then startSolo()
+    else
+      ws = new WebSocket(wsUrl)
+
+      ws.onopen = (_: Event) =>
+        if soloSession != null then ws.close()
+        else
+          myId = if userId.nonEmpty then userId
+                 else s"p-${(js.Math.random() * 0xFFFFFFF).toInt.toHexString}"
+          send(ClientMsg.Join(playerName, myId, userId))
+          heartbeatTimer = dom.window.setInterval(() => send(ClientMsg.Heartbeat()), 30000)
+          val shopPanel = dom.document.getElementById("shop-panel")
+          if shopPanel != null then
+            shopPanel.asInstanceOf[html.Div].style.display = "grid"
+
+      ws.onmessage = (e: MessageEvent) =>
+        if soloSession == null then applyState(e.data.toString)
+
+      ws.onclose = (_: Event) =>
+        if heartbeatTimer != 0 then dom.window.clearInterval(heartbeatTimer)
+        if !gotState then startSolo()
+        else status.textContent = "Disconnected. Refresh to reconnect."
+
+      ws.onerror = (_: Event) =>
+        if !gotState then startSolo()
+        else status.textContent = "Connection error."
+
+      // If the socket neither opens nor errors (blocked proxy), fall back to solo.
+      dom.window.setTimeout(
+        () => if !gotState && ws.readyState != WebSocket.OPEN then startSolo(),
+        4000
+      )
 
   def updateShopUI(me: Player): Unit =
     def setBtn(id: String, label: String, desc: String, cost: Int, upgradeId: String): Unit =
@@ -186,13 +242,24 @@ object Main:
         b.disabled = true
         b.setAttribute("data-state", "")
 
-    setBtn("upgrade-pathfinder-btn", "Pathfinder ★", "Moves toward nearest food",           5,  "pathfinder")
-    setBtn("upgrade-sprint-btn",     "Sprint ⚡",    "2 squares/tick, eats both",            15, "sprint")
-    setBtn("upgrade-bounty-btn",     "Bounty ✦",    "Food pays 10 pts instead of 5",        20, "bounty")
-    setBtn("upgrade-magnet-btn",     "Magnet ◆",    "Pulls a pellet 1 step closer/tick",    25, "magnet")
-    setBtn("upgrade-aura-btn",       "Aura ◉",      "Auto-eats adjacent food after moving", 40, "aura")
-    setBtn("upgrade-repel-btn",      "Repel ⊗",     "Pushes monsters away within 3 squares", 30, "repel")
-    setBtn("upgrade-blink-btn",      "Blink ◈",     "Teleport away instead of taking damage", 60, "blink")
+    setBtn("upgrade-pathfinder-btn", "Pathfinder ★", "Moves toward nearest food",             Rules.UPGRADE_COSTS("pathfinder"), "pathfinder")
+    setBtn("upgrade-sprint-btn",     "Sprint ⚡",    "2 squares/tick, eats both",              Rules.UPGRADE_COSTS("sprint"),     "sprint")
+    setBtn("upgrade-bounty-btn",     "Bounty ✦",    "Doubles the value of every pellet",      Rules.UPGRADE_COSTS("bounty"),     "bounty")
+    setBtn("upgrade-magnet-btn",     "Magnet ◆",    "Pulls a pellet 1 step closer/tick",      Rules.UPGRADE_COSTS("magnet"),     "magnet")
+    setBtn("upgrade-aura-btn",       "Aura ◉",      "Auto-eats adjacent food after moving",   Rules.UPGRADE_COSTS("aura"),       "aura")
+    setBtn("upgrade-repel-btn",      "Repel ⊗",     "Pushes monsters away within 3 squares",  Rules.UPGRADE_COSTS("repel"),      "repel")
+    setBtn("upgrade-blink-btn",      "Blink ◈",     "Teleport away instead of taking damage", Rules.UPGRADE_COSTS("blink"),      "blink")
+    setBtn("upgrade-ward-btn",       "Ward ▣",      "Monster hits cost 2 instead of 5",       Rules.UPGRADE_COSTS("ward"),       "ward")
+    setBtn("upgrade-feast-btn",      "Feast ✹",     "Food is worth 50% more",                 Rules.UPGRADE_COSTS("feast"),      "feast")
+
+    // Repeatable endgame upgrade: cost rises 50% each level, +1 point per pellet per level.
+    val oc = dom.document.getElementById("upgrade-overclock-btn")
+    if oc != null then
+      val b        = oc.asInstanceOf[html.Button]
+      val ocCost   = Rules.overclockCost(me.overclock)
+      b.innerHTML  = s"""Overclock ⟳ &mdash; $ocCost pts &nbsp;<span class="btn-owned">Lv ${me.overclock}</span><span class="btn-desc">+1 point per pellet at every level (cost rises 50%)</span>"""
+      b.disabled   = me.points < ocCost
+      b.setAttribute("data-state", if me.overclock > 0 then "owned" else "")
 
   def updateLeaderboard(ps: Map[String, Player]): Unit =
     val el = dom.document.getElementById("leaderboard")
@@ -210,7 +277,8 @@ object Main:
     el.innerHTML = s"""<span class="lb-label">Players</span>$chips"""
 
   def send(msg: ClientMsg): Unit =
-    if ws != null && ws.readyState == WebSocket.OPEN then
+    if soloSession != null then soloSession.send(msg)
+    else if ws != null && ws.readyState == WebSocket.OPEN then
       ws.send(write(msg))
 
   // ---------- animation loop ----------
@@ -261,7 +329,22 @@ object Main:
     ctx.fillStyle = "#2a2a55"
     ctx.textAlign = "right"
     ctx.fillText(s"tick $tickCount", w - 4, h - 4)
+    ctx.textAlign = "left"
+    ctx.fillStyle = "#47477a"
+    ctx.fillText(s"wave $wave", 4, h - 4)
     ctx.restore()
+
+    // Wave banner: one second of glow when a new wave starts
+    val bannerAge = now - waveBannerStart
+    if waveBannerStart > 0 && bannerAge < 1500 then
+      ctx.save()
+      ctx.globalAlpha = Math.max(0.0, 1.0 - bannerAge / 1500.0) * 0.9
+      ctx.font        = s"bold ${Math.max(16, c * 1.4).toInt}px monospace"
+      ctx.textAlign = "center"
+      ctx.fillStyle = "#ffe84d"
+      ctx.shadowColor = "#ffe84d"; ctx.shadowBlur = 18
+      ctx.fillText(s"WAVE $wave", w / 2, h / 3)
+      ctx.restore()
 
   def drawMonster(ctx: CanvasRenderingContext2D, m: Monster, c: Int): Unit =
     val mx  = m.x * c
@@ -403,6 +486,15 @@ object Main:
       ctx.strokeRect(px - 1, py - 1, c + 2, c + 2)
       ctx.globalAlpha = 1.0
 
+    // Ward ring — pale steel inset showing damage reduction
+    val hasWd = p.upgrades.contains("ward")
+    if hasWd && p.online then
+      ctx.globalAlpha = 0.55
+      ctx.strokeStyle = "#9fb4ff"
+      ctx.lineWidth   = 1
+      ctx.strokeRect(px + 3.5, py + 3.5, c - 7, c - 7)
+      ctx.globalAlpha = 1.0
+
     if !p.online then ctx.globalAlpha = 0.35
 
     if isMe && p.online then
@@ -468,5 +560,23 @@ object Main:
       ctx.font = s"${(fontSize * 0.85).toInt}px monospace"
       ctx.fillStyle = if isMe then "#aaffaa" else if p.online then "#7777aa" else "#555577"
       ctx.fillText(s"${p.points} pts", px + c / 2, py + c + fontSize * 2)
+
+    // Combo streak above the player (or inside the top of the cell on row 0)
+    if p.online && p.combo >= 2 && c >= 12 then
+      val fs      = Math.max(8, c / 3)
+      val comboY  = if py < fs + 4 then py + fs + 2 else py - 2
+      ctx.font = s"bold ${fs}px monospace"
+      ctx.textAlign = "center"
+      ctx.fillStyle = "#ffcc33"
+      ctx.shadowColor = "#ff8800"; ctx.shadowBlur = 8
+      ctx.fillText(s"×${p.combo}", px + c / 2, comboY)
+      ctx.shadowBlur = 0
+
+    // Feast pip — small rose square at the bottom of the cell
+    if p.online && p.upgrades.contains("feast") && c >= 12 then
+      val pip = Math.max(2, c / 8)
+      ctx.fillStyle = "#ff77aa"
+      ctx.textAlign = "center"
+      ctx.fillRect(px + c / 2 - pip / 2, py + c - pip - 2, pip, pip)
 
     ctx.restore()
