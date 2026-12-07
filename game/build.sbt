@@ -14,7 +14,8 @@ lazy val shared = crossProject(JSPlatform, JVMPlatform)
   .settings(
     libraryDependencies ++= Seq(
       "com.lihaoyi"    %%% "upickle"     % "3.3.1",
-      "org.typelevel" %%% "cats-effect" % "3.5.7"
+      "org.typelevel" %%% "cats-effect" % "3.5.7",
+      "org.scalameta" %%% "munit"       % "1.0.4" % Test
     )
   )
 
