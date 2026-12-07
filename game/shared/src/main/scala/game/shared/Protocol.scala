@@ -31,7 +31,7 @@ object ClientMsg:
   case class Dash(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
 
 case class FoodPos(x: Int, y: Int) derives ReadWriter
-case class Monster(x: Int, y: Int) derives ReadWriter
+case class Monster(x: Int, y: Int, kind: String = "grunt") derives ReadWriter
 
 case class ServerState(
   players: Map[String, Player],

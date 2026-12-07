@@ -445,28 +445,39 @@ object Main:
       ctx.fillStyle = "#ffe84d"
       ctx.shadowColor = "#ffe84d"; ctx.shadowBlur = 18
       ctx.fillText(s"WAVE $wave", w / 2, h / 3)
+      var lineY = h / 3 + Math.max(14, c * 1.2)
+      if Rules.isBossWave(wave) then
+        ctx.font      = s"bold ${Math.max(11, c * 0.8).toInt}px monospace"
+        ctx.fillStyle = "#ff4433"
+        ctx.fillText("BOSS WAVE", w / 2, lineY)
+        lineY += Math.max(14, c * 1.1)
       if modifier.nonEmpty then
         ctx.font      = s"bold ${Math.max(10, c * 0.7).toInt}px monospace"
         ctx.fillStyle = "#ffaa44"
-        ctx.fillText(Rules.modifierShort(modifier), w / 2, h / 3 + Math.max(14, c * 1.2))
+        ctx.fillText(Rules.modifierShort(modifier), w / 2, lineY)
       ctx.restore()
 
   def drawMonster(ctx: CanvasRenderingContext2D, m: Monster, c: Int): Unit =
     val mx  = m.x * c
     val my  = m.y * c
-    val pad = (c / 6).max(1)
+    val pad = (if m.kind == Rules.BRUTE then c / 9 else c / 6).max(1)
     val bw  = c - pad * 2
     val bh  = c - pad * 2
+    val (body, highlight, glow, eye) = m.kind match
+      case Rules.STALKER => ("#4a0d66", "#7a1faa", "#bb33ff", "#66ffcc")
+      case Rules.DRIFTER => ("#1d4a5c", "#2d7a99", "#66ddff", "#e8fbff")
+      case Rules.BRUTE   => ("#5c0008", "#a80018", "#ff2200", "#ffdd33")
+      case _             => ("#771100", "#bb1100", "#ff2200", "#ffcc00")
 
     ctx.save()
-    ctx.shadowColor = "#ff2200"; ctx.shadowBlur = 14
+    ctx.shadowColor = glow; ctx.shadowBlur = if m.kind == Rules.BRUTE then 22 else 14
 
-    // Body — dark red
-    ctx.fillStyle = "#771100"
+    // Body
+    ctx.fillStyle = body
     ctx.fillRect(mx + pad, my + pad, bw, bh)
 
     // Upper highlight
-    ctx.fillStyle = "#bb1100"
+    ctx.fillStyle = highlight
     ctx.fillRect(mx + pad, my + pad, bw, bh / 2)
 
     // Jagged bottom edge (teeth)
@@ -476,9 +487,16 @@ object Main:
     for i <- 0 until teeth do
       ctx.fillRect(mx + pad + i * tw * 2, my + pad + bh - (c / 5).max(2), tw, (c / 5).max(2))
 
-    // Eyes — glowing orange
-    ctx.shadowColor = "#ffaa00"; ctx.shadowBlur = 10
-    ctx.fillStyle   = "#ffcc00"
+    // Brutes wear a crown so bosses read instantly
+    if m.kind == Rules.BRUTE then
+      ctx.fillStyle = "#ffd166"
+      val crown = (c / 5).max(3)
+      for i <- 0 until 3 do
+        ctx.fillRect(mx + pad + i * (bw / 3) + 1, my + pad - crown / 2, (bw / 5).max(2), crown / 2)
+
+    // Eyes
+    ctx.shadowColor = glow; ctx.shadowBlur = 10
+    ctx.fillStyle   = eye
     val ew = (c / 7).max(2)
     val ey = my + pad + bh * 2 / 5
     ctx.fillRect(mx + pad + bw / 4 - ew / 2, ey, ew, ew)

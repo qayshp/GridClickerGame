@@ -88,6 +88,27 @@ class RulesSuite extends FunSuite:
     assert(Rules.dashReady(p, 10 + Rules.DASH_COOLDOWN))
   }
 
+  test("boss waves lead with a brute and later waves mix kinds") {
+    assertEquals(Rules.isBossWave(5), true)
+    assertEquals(Rules.isBossWave(4), false)
+    assertEquals(Rules.monsterKindFor(5, 0), Rules.BRUTE)
+    assertEquals(Rules.monsterKindFor(1, 0), Rules.GRUNT)
+    assertEquals(Rules.monsterKindFor(2, 3), Rules.STALKER)
+    assertEquals(Rules.monsterKindFor(4, 4), Rules.DRIFTER)
+  }
+
+  test("monster kinds differ in speed and chase behaviour") {
+    assertEquals(Rules.monsterSteps(Rules.DRIFTER), 2)
+    assertEquals(Rules.monsterSteps(Rules.GRUNT), 1)
+    assertEquals(Rules.monsterChaseChance(Rules.STALKER), 1.0)
+    assertEquals(Rules.monsterChaseChance(Rules.DRIFTER), 0.0)
+  }
+
+  test("brutes hit twice as hard, ward still halves it") {
+    assertEquals(Rules.monsterDamage(Set.empty, Rules.BRUTE), Rules.MONSTER_DAMAGE * 2)
+    assertEquals(Rules.monsterDamage(Set("ward"), Rules.BRUTE), Rules.WARD_DAMAGE * 2)
+  }
+
   test("ward reduces monster damage") {
     assertEquals(Rules.monsterDamage(Set.empty), Rules.MONSTER_DAMAGE)
     assertEquals(Rules.monsterDamage(Set("ward")), Rules.WARD_DAMAGE)

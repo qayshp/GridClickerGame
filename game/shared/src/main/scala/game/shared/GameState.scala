@@ -445,9 +445,9 @@ class GameState(
       repellers = online.filter(_.upgrades.contains("repel"))
       _ <- monstersRef.update { ms =>
               ms.map { m =>
-                // 50% chase nearest player, 50% random
+                // Each kind has its own chase behaviour and speed.
                 val chaseDir =
-                  if online.isEmpty || Random.nextDouble() < 0.5 then None
+                  if online.isEmpty || Random.nextDouble() >= Rules.monsterChaseChance(m.kind) then None
                   else
                     val t  = online.minBy(p => Math.abs(p.x - m.x) + Math.abs(p.y - m.y))
                     val rx = t.x - m.x; val ry = t.y - m.y
@@ -455,7 +455,11 @@ class GameState(
                     else if Math.abs(rx) >= Math.abs(ry) then Some((rx.sign, 0))
                     else Some((0, ry.sign))
                 val (dx, dy) = chaseDir.getOrElse(DIRS(Random.nextInt(DIRS.size)))
-                val moved = m.copy(x = (m.x + dx).max(0).min(GRID_W - 1), y = (m.y + dy).max(0).min(GRID_H - 1))
+                val steps    = Rules.monsterSteps(m.kind)
+                val moved = m.copy(
+                  x = (m.x + dx * steps).max(0).min(GRID_W - 1),
+                  y = (m.y + dy * steps).max(0).min(GRID_H - 1)
+                )
                 // Repel: push monster 1 step away from each nearby repeller (radius 3)
                 repellers.foldLeft(moved) { (mon, p) =>
                   val dist = Math.abs(p.x - mon.x) + Math.abs(p.y - mon.y)
@@ -480,6 +484,7 @@ class GameState(
                   tick - p.lastHitTick > Rules.HIT_GRACE_TICKS
                 }.toList
       _      <- hitList.traverse_ { p =>
+                   val kind = ms.find(m => m.x == p.x && m.y == p.y).map(_.kind).getOrElse(GRUNT)
                    if p.upgrades.contains("blink") then
                      // Teleport to a random free cell (excludes players, food, and monster positions)
                      val othersMap = curPs.view.filterKeys(_ != p.id).toMap
@@ -510,7 +515,7 @@ class GameState(
                            players.updated(
                              p.id,
                              current.copy(
-                               points = (current.points - monsterDamage(current.upgrades)).max(0),
+                               points = (current.points - monsterDamage(current.upgrades, kind)).max(0),
                                combo = 0,
                                x = nx,
                                y = ny,
@@ -537,7 +542,9 @@ class GameState(
                     y <- (0 until GRID_H).toVector
                     if !occupied.contains((x, y))
                   yield (x, y)
-                  ms ++ Random.shuffle(free).take(target - ms.size).map((x, y) => Monster(x, y))
+                  ms ++ Random.shuffle(free).take(target - ms.size).zipWithIndex.map { case ((x, y), i) =>
+                    Monster(x, y, Rules.monsterKindFor(wave, ms.size + i))
+                  }
       _ <- monstersRef.set(fresh)
     yield ()
 
@@ -606,9 +613,9 @@ class GameState(
       _ <- playersRef.get.flatMap { ps =>
              val taken  = ps.values.map(p => (p.x, p.y)).toSet ++ freshFood
              val placed = (0 until MONSTER_COUNT).foldLeft((List.empty[Monster], taken)) {
-               case ((acc, occ), _) =>
+               case ((acc, occ), i) =>
                  spawnOne(Map.empty, occ) match
-                   case Some((mx, my)) => (acc :+ Monster(mx, my), occ + ((mx, my)))
+                   case Some((mx, my)) => (acc :+ Monster(mx, my, Rules.monsterKindFor(1, i)), occ + ((mx, my)))
                    case None           => (acc, occ)
              }
              monstersRef.set(placed._1)
@@ -635,7 +642,7 @@ object GameState:
       food       <- Ref.of[IO, Set[(Int, Int)]](initialFood(FOOD_COUNT))
       eaten      <- Ref.of[IO, List[(Int, Int)]](Nil)
       wandered   <- Ref.of[IO, List[(Int, Int)]](Nil)
-      initMs      = List.fill(MONSTER_COUNT)(Monster(Random.nextInt(GRID_W), Random.nextInt(GRID_H)))
+      initMs      = List.fill(MONSTER_COUNT)(Monster(Random.nextInt(GRID_W), Random.nextInt(GRID_H), GRUNT))
       monsters   <- Ref.of[IO, List[Monster]](initMs)
       tickCount  <- Ref.of[IO, Int](0)
     yield GameState(store, players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount)

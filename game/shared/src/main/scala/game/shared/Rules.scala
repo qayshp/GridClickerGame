@@ -48,6 +48,35 @@ object Rules:
   /** During a drought the board only keeps half its usual pellets. */
   val DROUGHT_FOOD = FOOD_COUNT / 2
 
+  /** Monster kinds: plain grunts, relentless stalkers, fast drifters and bosses. */
+  val GRUNT   = "grunt"
+  val STALKER = "stalker"
+  val DRIFTER = "drifter"
+  val BRUTE   = "brute"
+
+  def isBossWave(wave: Int): Boolean = wave % 5 == 0
+
+  /** Bends the spawn mix toward nastier kinds as the waves climb. */
+  def monsterKindFor(wave: Int, index: Int): String =
+    if isBossWave(wave) && index == 0 then BRUTE
+    else if wave >= 2 && index % 4 == 3 then STALKER
+    else if wave >= 4 && index % 5 == 4 then DRIFTER
+    else GRUNT
+
+  def monsterChaseChance(kind: String): Double = kind match
+    case `STALKER` => 1.0
+    case `BRUTE`   => 0.75
+    case `DRIFTER` => 0.0
+    case _         => 0.5
+
+  def monsterSteps(kind: String): Int = if kind == DRIFTER then 2 else 1
+
+  def monsterName(kind: String): String = kind match
+    case `STALKER` => "Stalker"
+    case `DRIFTER` => "Drifter"
+    case `BRUTE`   => "Brute"
+    case _         => "Grunt"
+
   val UPGRADE_COSTS: Map[String, Int] = Map(
     "pathfinder" -> 5,
     "sprint"     -> 15,
@@ -114,8 +143,9 @@ object Rules:
   def nextCombo(combo: Int, lastEatTick: Int, tick: Int): Int =
     if combo > 0 && tick - lastEatTick <= COMBO_WINDOW then combo + 1 else 1
 
-  def monsterDamage(upgrades: Set[String]): Int =
-    if upgrades.contains("ward") then WARD_DAMAGE else MONSTER_DAMAGE
+  def monsterDamage(upgrades: Set[String], kind: String = GRUNT): Int =
+    val base = if upgrades.contains("ward") then WARD_DAMAGE else MONSTER_DAMAGE
+    if kind == BRUTE then base * 2 else base
 
   /** Collapse arbitrary input into one grid step along the dominant axis. */
   def normalizeDir(dx: Int, dy: Int): (Int, Int) =

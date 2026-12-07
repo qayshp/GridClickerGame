@@ -20,7 +20,11 @@ Players auto-move every second, but you can take the wheel at any time. Your goa
 Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over again.
 
 - **Yellow pellets** are food. Movement is automatic; the Pathfinder upgrade steers your player toward the nearest pellet.
-- **Monsters** (red blocks with eyes) roam the grid, occasionally chasing players. Getting caught costs you **5 points** (2 with Ward), breaks your combo, and knocks you to a free neighbouring cell.
+- **Monsters** roam the grid, occasionally chasing players. Getting caught costs you **5 points** (2 with Ward), breaks your combo, and knocks you to a free neighbouring cell. Four kinds appear:
+  - **Grunts** (red) chase about half the time.
+  - **Stalkers** (purple) always chase.
+  - **Drifters** (blue) never chase but move two cells per tick.
+  - **Brutes** (crowned) lead every fifth wave, chase three quarters of the time and hit for double damage.
 - **Combos** — eat pellets within two ticks of each other to build a streak. Each step adds **+2 points per pellet**, up to **+12**. The streak is drawn above your player with a decay bar showing how long it has left.
 - **Fever** — reaching an 8-streak doubles every pellet you eat while the streak holds. The HUD and canvas call it out so you know when to push.
 - **Waves** — a new wave begins every 60 seconds. Each wave adds another monster (maximum 8) and makes pellets worth one more base point (the base caps at 10). Push it higher with Overclock. A banner marks each new wave.
