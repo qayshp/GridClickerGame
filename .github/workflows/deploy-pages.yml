@@ -21,6 +21,8 @@ concurrency:
 
 jobs:
   deploy:
+    # A manual run can target any branch; only main may publish the site.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
