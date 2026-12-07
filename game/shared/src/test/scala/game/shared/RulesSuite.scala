@@ -29,6 +29,15 @@ class RulesSuite extends FunSuite:
     )
   }
 
+  test("fever doubles pellet value from the fever streak onward") {
+    val steady = Rules.pelletValue(1, Set.empty, Rules.FEVER_COMBO - 1, 0)
+    val fever  = Rules.pelletValue(1, Set.empty, Rules.FEVER_COMBO, 0)
+    assertEquals(Rules.isFever(Rules.FEVER_COMBO - 1), false)
+    assertEquals(Rules.isFever(Rules.FEVER_COMBO), true)
+    assertEquals(fever, (Rules.BASE_FOOD_POINTS + Rules.MAX_COMBO_STEPS * 2) * 2)
+    assert(fever > steady)
+  }
+
   test("targetMonsters grows to the cap") {
     assertEquals(Rules.targetMonsters(1), Rules.MONSTER_COUNT)
     assertEquals(Rules.targetMonsters(4), Rules.MONSTER_COUNT + 3)
@@ -39,6 +48,25 @@ class RulesSuite extends FunSuite:
     assertEquals(Rules.overclockCost(0), Rules.OVERCLOCK_BASE_COST)
     assertEquals(Rules.overclockCost(1), 90)
     assertEquals(Rules.overclockCost(2), 135)
+  }
+
+  test("manual input collapses to one step on the dominant axis") {
+    assertEquals(Rules.normalizeDir(3, -1), (1, 0))
+    assertEquals(Rules.normalizeDir(-1, 2), (0, 1))
+    assertEquals(Rules.normalizeDir(0, 0), (0, 0))
+  }
+
+  test("steering expires after the steer window") {
+    val steered = Player("p", 0, 0, "#fff", "p", true, 0, Set.empty, steerDx = 1, steerTick = 10)
+    assert(Rules.isSteering(steered, 10))
+    assert(Rules.isSteering(steered, 10 + Rules.STEER_TICKS))
+    assert(!Rules.isSteering(steered, 11 + Rules.STEER_TICKS))
+  }
+
+  test("dash respects its cooldown") {
+    val p = Player("p", 0, 0, "#fff", "p", true, 0, Set.empty, lastDashTick = 10)
+    assert(!Rules.dashReady(p, 10 + Rules.DASH_COOLDOWN - 1))
+    assert(Rules.dashReady(p, 10 + Rules.DASH_COOLDOWN))
   }
 
   test("ward reduces monster damage") {

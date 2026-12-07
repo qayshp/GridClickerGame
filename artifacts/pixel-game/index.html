@@ -70,7 +70,7 @@
       box-shadow: 0 0 40px rgba(100, 100, 255, 0.08);
       flex-shrink: 0;
     }
-    #gameCanvas { display: block; image-rendering: pixelated; }
+    #gameCanvas { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; }
 
     /* Shop panel */
     #shop-panel {
@@ -235,9 +235,9 @@
   <div id="leaderboard"></div>
   <button id="reset-btn">⟳ Reset Game</button>
   <footer>
-    Players move automatically every second &nbsp;·&nbsp;
+    Steer with arrows/WASD, click or swipe &nbsp;·&nbsp;
+    Space dashes &nbsp;·&nbsp;
     Chain pellets for combo bonuses &nbsp;·&nbsp;
-    Survive a new wave every minute &nbsp;·&nbsp;
     Built with <span>Scala + Scala.js</span>
   </footer>
   <script src="/main.js"></script>

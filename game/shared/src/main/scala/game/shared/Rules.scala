@@ -24,8 +24,20 @@ object Rules:
   /** Combo bonus caps at 6 steps: +12 points per pellet. */
   val MAX_COMBO_STEPS = 6
 
+  /** Reaching this streak triggers fever: every pellet is worth double. */
+  val FEVER_COMBO = 8
+
   /** After a monster hit, the player is knocked clear and cannot be hit again for this many ticks. */
   val HIT_GRACE_TICKS = 2
+
+  /** Manual steering overrides auto-pilot for this many ticks after the last input. */
+  val STEER_TICKS = 4
+
+  /** A dash covers up to this many cells and phases through monsters. */
+  val DASH_STEPS = 3
+
+  /** Ticks between dashes (one tick per second). */
+  val DASH_COOLDOWN = 8
 
   val UPGRADE_COSTS: Map[String, Int] = Map(
     "pathfinder" -> 5,
@@ -57,7 +69,10 @@ object Rules:
     val bounty = if upgrades.contains("bounty") then base * 2 else base
     val feast  = if upgrades.contains("feast") then (bounty * 3 + 1) / 2 else bounty
     val comboBonus = Math.min(Math.max(combo - 1, 0), MAX_COMBO_STEPS) * 2
-    feast + comboBonus + overclock
+    val value      = feast + comboBonus + overclock
+    if isFever(combo) then value * 2 else value
+
+  def isFever(combo: Int): Boolean = combo >= FEVER_COMBO
 
   /** Extend the streak when pellets land close together, otherwise start a new one. */
   def nextCombo(combo: Int, lastEatTick: Int, tick: Int): Int =
@@ -65,3 +80,16 @@ object Rules:
 
   def monsterDamage(upgrades: Set[String]): Int =
     if upgrades.contains("ward") then WARD_DAMAGE else MONSTER_DAMAGE
+
+  /** Collapse arbitrary input into one grid step along the dominant axis. */
+  def normalizeDir(dx: Int, dy: Int): (Int, Int) =
+    if dx == 0 && dy == 0 then (0, 0)
+    else if Math.abs(dx) >= Math.abs(dy) then (dx.sign, 0)
+    else (0, dy.sign)
+
+  /** True while a fresh manual direction is still overriding the auto-pilot. */
+  def isSteering(p: Player, tick: Int): Boolean =
+    (p.steerDx != 0 || p.steerDy != 0) && tick - p.steerTick <= STEER_TICKS
+
+  def dashReady(p: Player, tick: Int): Boolean =
+    tick - p.lastDashTick >= DASH_COOLDOWN

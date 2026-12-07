@@ -238,6 +238,12 @@ class GameState(
     case ClientMsg.Heartbeat() =>
       IO.unit
 
+    case ClientMsg.Dir(dx, dy) =>
+      steer(connId, dx, dy)
+
+    case ClientMsg.Dash(dx, dy) =>
+      dash(connId, dx, dy)
+
     case ClientMsg.BuyUpgrade(upgradeId) =>
       for
         connPlayers <- connPlayersRef.get
@@ -270,6 +276,58 @@ class GameState(
                        }
         _ <- if changed then broadcastCurrent() else IO.unit
       yield ()
+
+  /// Manual steering: remember the direction so the next ticks follow it.
+  private def steer(connId: String, dx: Int, dy: Int): IO[Unit] =
+    for
+      conns <- connPlayersRef.get
+      tick  <- tickCountRef.get
+      _ <- conns.get(connId) match
+             case None => IO.unit
+             case Some(connection) =>
+               val (sx, sy) = Rules.normalizeDir(dx, dy)
+               playersRef.update { players =>
+                 players.get(connection.playerId) match
+                   case Some(p) if p.online =>
+                     players.updated(
+                       connection.playerId,
+                       p.copy(steerDx = sx, steerDy = sy, steerTick = tick)
+                     )
+                   case _ => players
+               }
+    yield ()
+
+  /// Dash: a short burst that eats what it crosses and phases through monsters.
+  private def dash(connId: String, dx: Int, dy: Int): IO[Unit] =
+    for
+      conns <- connPlayersRef.get
+      tick  <- tickCountRef.get
+      started <- conns.get(connId) match
+                   case None => IO.pure(Option.empty[(String, Int, Int)])
+                   case Some(connection) =>
+                     playersRef.modify { players =>
+                       players.get(connection.playerId) match
+                         case Some(p) if p.online && Rules.dashReady(p, tick) =>
+                           val (sx, sy) = Rules.normalizeDir(dx, dy)
+                           val dirX     = if sx == 0 && sy == 0 then 1 else sx
+                           val dirY     = if sx == 0 && sy == 0 then 0 else sy
+                           (players.updated(
+                              connection.playerId,
+                              p.copy(
+                                lastDashTick = tick,
+                                lastHitTick = tick,
+                                steerDx = dirX,
+                                steerDy = dirY,
+                                steerTick = tick
+                              )
+                            ), Some((connection.playerId, dirX, dirY)))
+                         case _ => (players, None)
+                     }
+      _ <- started.traverse_ { case (playerId, dirX, dirY) =>
+             List.fill(Rules.DASH_STEPS)(()).traverse_(_ => movePlayer(playerId, dirX, dirY, tick))
+           }
+      _ <- if started.nonEmpty then broadcastCurrent() else IO.unit
+    yield ()
 
   private def movePlayer(playerId: String, dx: Int, dy: Int, tick: Int): IO[Unit] =
     for
@@ -486,7 +544,8 @@ class GameState(
       food <- foodRef.get   // snapshot for pathfinder direction
       _    <- ps.values.toList.filter(_.online).traverse_ { p =>
                 val (dx, dy) =
-                  if p.upgrades.contains("pathfinder") then dirTowardFood(p, food, DIRS)
+                  if Rules.isSteering(p, currentTick) then (p.steerDx, p.steerDy)
+                  else if p.upgrades.contains("pathfinder") then dirTowardFood(p, food, DIRS)
                   else DIRS(Random.nextInt(DIRS.size))
                 val steps = if p.upgrades.contains("sprint") then 2 else 1
                 List.fill(steps)(()).traverse_(_ => movePlayer(p.id, dx, dy, currentTick))
@@ -522,6 +581,10 @@ class GameState(
                  overclock  = 0,
                  lastEatTick = -1000,
                  lastHitTick = -1000,
+                 steerDx = 0,
+                 steerDy = 0,
+                 steerTick = -1000,
+                 lastDashTick = -1000,
                  x = nx,
                  y = ny
                )

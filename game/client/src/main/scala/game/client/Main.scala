@@ -141,6 +141,70 @@ object Main:
           send(ClientMsg.Reset())
       )
 
+    // ---------- manual controls ----------
+    // Steering overrides the auto-pilot for a few ticks; clicking, tapping and
+    // swiping all work so the game stays playable on touch screens.
+    canvas.style.cursor = "crosshair"
+    var lastDx = 1
+    var lastDy = 0
+
+    def steerTo(gx: Int, gy: Int): Unit =
+      players.get(myId).foreach { me =>
+        val (dx, dy) = Rules.normalizeDir(gx - me.x, gy - me.y)
+        if dx != 0 || dy != 0 then
+          lastDx = dx
+          lastDy = dy
+          send(ClientMsg.Dir(dx, dy))
+      }
+
+    val onKey: js.Function1[dom.KeyboardEvent, Unit] = (e: dom.KeyboardEvent) =>
+      val dir = e.key match
+        case "ArrowUp" | "w" | "W"    => Some((0, -1))
+        case "ArrowDown" | "s" | "S"  => Some((0, 1))
+        case "ArrowLeft" | "a" | "A"  => Some((-1, 0))
+        case "ArrowRight" | "d" | "D" => Some((1, 0))
+        case _                        => None
+      dir match
+        case Some((dx, dy)) =>
+          lastDx = dx
+          lastDy = dy
+          send(ClientMsg.Dir(dx, dy))
+          e.preventDefault()
+        case None if e.key == " " =>
+          send(ClientMsg.Dash(lastDx, lastDy))
+          e.preventDefault()
+        case None => ()
+    dom.document.addEventListener("keydown", onKey)
+
+    canvas.addEventListener("click", (e: dom.MouseEvent) =>
+      val rect = canvas.getBoundingClientRect()
+      steerTo(((e.clientX - rect.left) / cell).toInt, ((e.clientY - rect.top) / cell).toInt)
+    )
+
+    var touchStart: Option[(Double, Double)] = None
+    canvas.addEventListener("touchstart", (e: dom.TouchEvent) =>
+      if e.touches.length > 0 then
+        val t = e.touches.item(0)
+        touchStart = Some((t.clientX, t.clientY))
+    )
+    canvas.addEventListener("touchend", (e: dom.TouchEvent) =>
+      touchStart.foreach { case (sx, sy) =>
+        if e.changedTouches.length > 0 then
+          val t  = e.changedTouches.item(0)
+          val dx = (t.clientX - sx).toInt
+          val dy = (t.clientY - sy).toInt
+          if Math.abs(dx) > 12 || Math.abs(dy) > 12 then
+            val (nx, ny) = Rules.normalizeDir(dx, dy)
+            lastDx = nx
+            lastDy = ny
+            send(ClientMsg.Dir(nx, ny))
+          else
+            val rect = canvas.getBoundingClientRect()
+            steerTo(((t.clientX - rect.left) / cell).toInt, ((t.clientY - rect.top) / cell).toInt)
+      }
+      touchStart = None
+    )
+
     var gotState = false
 
     def applyState(raw: String): Unit =
@@ -165,12 +229,15 @@ object Main:
 
       updateLeaderboard(state.players)
       players.get(myId).foreach { me =>
-        val pts   = s"${me.points} pts"
-        val combo = if me.combo >= 2 then s"  •  ×${me.combo} combo" else ""
+        val pts    = s"${me.points} pts"
+        val combo  = if me.combo >= 2 then s"  •  ×${me.combo} combo" else ""
+        val fever  = if Rules.isFever(me.combo) then "  •  FEVER ×2" else ""
+        val manual = if Rules.isSteering(me, tickCount) then "  •  manual" else ""
+        val dash   = if Rules.dashReady(me, tickCount) then "  •  ⚡ dash" else ""
         status.textContent =
-          if soloSession != null then s"Solo practice  •  $pts$combo  •  Wave $wave"
-          else if userId.isEmpty then s"Guest  •  $pts$combo  •  Wave $wave  •  login to save"
-          else s"$playerName  •  $pts$combo  •  Wave $wave"
+          if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash  •  Wave $wave"
+          else if userId.isEmpty then s"Guest  •  $pts$combo$fever$manual$dash  •  Wave $wave  •  login to save"
+          else s"$playerName  •  $pts$combo$fever$manual$dash  •  Wave $wave"
         updateShopUI(me)
       }
 
@@ -333,6 +400,17 @@ object Main:
     ctx.fillStyle = "#47477a"
     ctx.fillText(s"wave $wave", 4, h - 4)
     ctx.restore()
+
+    // Fever banner while the current player's streak is hot
+    players.get(myId).filter(p => p.online && Rules.isFever(p.combo)).foreach { p =>
+      ctx.save()
+      ctx.font      = s"bold ${Math.max(12, c * 0.9).toInt}px monospace"
+      ctx.textAlign = "center"
+      ctx.fillStyle = "#ff9922"
+      ctx.shadowColor = "#ff5500"; ctx.shadowBlur = 16
+      ctx.fillText(s"FEVER ×${p.combo}", w / 2, 22)
+      ctx.restore()
+    }
 
     // Wave banner: one second of glow when a new wave starts
     val bannerAge = now - waveBannerStart
@@ -497,7 +575,9 @@ object Main:
 
     if !p.online then ctx.globalAlpha = 0.35
 
-    if isMe && p.online then
+    if p.online && Rules.isFever(p.combo) then
+      ctx.shadowColor = "#ff8800"; ctx.shadowBlur = 18
+    else if isMe && p.online then
       ctx.shadowColor = p.color; ctx.shadowBlur = 10
     else ctx.shadowBlur = 0
 
@@ -567,10 +647,18 @@ object Main:
       val comboY  = if py < fs + 4 then py + fs + 2 else py - 2
       ctx.font = s"bold ${fs}px monospace"
       ctx.textAlign = "center"
-      ctx.fillStyle = "#ffcc33"
+      ctx.fillStyle = if Rules.isFever(p.combo) then "#ff9922" else "#ffcc33"
       ctx.shadowColor = "#ff8800"; ctx.shadowBlur = 8
       ctx.fillText(s"×${p.combo}", px + c / 2, comboY)
       ctx.shadowBlur = 0
+
+      // Decay bar: how much of the combo window is left before the streak drops.
+      val age  = Math.max(0, tickCount - p.lastEatTick)
+      val frac = Math.max(0.0, 1.0 - age.toDouble / (Rules.COMBO_WINDOW + 1))
+      if frac > 0 && c >= 16 then
+        val bw = (c * 0.8).toInt
+        ctx.fillStyle = if Rules.isFever(p.combo) then "#ffaa22" else "#ffe066"
+        ctx.fillRect(px + (c - bw) / 2, comboY + 2, (bw * frac).toInt.max(1), 2)
 
     // Feast pip — small rose square at the bottom of the cell
     if p.online && p.upgrades.contains("feast") && c >= 12 then

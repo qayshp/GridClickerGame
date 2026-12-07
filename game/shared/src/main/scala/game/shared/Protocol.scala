@@ -14,7 +14,11 @@ case class Player(
   combo: Int = 0,
   lastEatTick: Int = -1000,
   lastHitTick: Int = -1000,
-  overclock: Int = 0
+  overclock: Int = 0,
+  steerDx: Int = 0,
+  steerDy: Int = 0,
+  steerTick: Int = -1000,
+  lastDashTick: Int = -1000
 ) derives ReadWriter
 
 sealed trait ClientMsg derives ReadWriter
@@ -23,6 +27,8 @@ object ClientMsg:
   case class Heartbeat() extends ClientMsg derives ReadWriter
   case class BuyUpgrade(upgradeId: String) extends ClientMsg derives ReadWriter
   case class Reset() extends ClientMsg derives ReadWriter
+  case class Dir(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
+  case class Dash(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
 
 case class FoodPos(x: Int, y: Int) derives ReadWriter
 case class Monster(x: Int, y: Int) derives ReadWriter
