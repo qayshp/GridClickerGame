@@ -19,7 +19,8 @@ case class Player(
   steerDy: Int = 0,
   steerTick: Int = -1000,
   lastDashTick: Int = -1000,
-  effects: Map[String, Int] = Map.empty
+  effects: Map[String, Int] = Map.empty,
+  lastPortalTick: Int = -1000
 ) derives ReadWriter
 
 sealed trait ClientMsg derives ReadWriter

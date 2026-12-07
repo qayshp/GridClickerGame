@@ -14,13 +14,16 @@ val PLAYER_COLORS = Vector(
   "#00bcd4", "#ff5722", "#8bc34a", "#673ab7"
 )
 
-def spawnOne(players: Map[String, Player], food: Set[(Int, Int)]): Option[(Int, Int)] =
-  val occupied = players.values.map(p => (p.x, p.y)).toSet ++ food
-  val free = for
+def openCells: Vector[(Int, Int)] =
+  (for
     x <- (0 until GRID_W).toVector
     y <- (0 until GRID_H).toVector
-    if !occupied.contains((x, y))
-  yield (x, y)
+    if !Rules.isWall(x, y)
+  yield (x, y))
+
+def spawnOne(players: Map[String, Player], food: Set[(Int, Int)]): Option[(Int, Int)] =
+  val occupied = players.values.map(p => (p.x, p.y)).toSet ++ food
+  val free = openCells.filterNot(occupied.contains)
   if free.isEmpty then None
   else Some(free(Random.nextInt(free.size)))
 
@@ -29,20 +32,22 @@ def initialFood(n: Int): Set[(Int, Int)] =
   var s = Set.empty[(Int, Int)]
   var attempts = 0
   while s.size < n && attempts < n * 20 do
-    s += ((rng.nextInt(GRID_W), rng.nextInt(GRID_H)))
+    val x = rng.nextInt(GRID_W)
+    val y = rng.nextInt(GRID_H)
+    if !Rules.isWall(x, y) then s += ((x, y))
     attempts += 1
   s
 
 // Returns (dx, dy) stepping toward the nearest food pellet
 def dirTowardFood(p: Player, food: Set[(Int, Int)], dirs: Vector[(Int, Int)]): (Int, Int) =
-  if food.isEmpty then dirs(Random.nextInt(dirs.size))
+  val open = dirs.filter(d => Rules.isOpen(p.x + d._1, p.y + d._2))
+  if open.isEmpty then (0, 0)
+  else if food.isEmpty then open(Random.nextInt(open.size))
   else
     val nearest = food.minBy(f => Math.abs(f._1 - p.x) + Math.abs(f._2 - p.y))
-    val rx = nearest._1 - p.x
-    val ry = nearest._2 - p.y
-    if rx == 0 && ry == 0 then dirs(Random.nextInt(dirs.size))
-    else if Math.abs(rx) >= Math.abs(ry) then (rx.sign, 0)
-    else (0, ry.sign)
+    open.minBy { d =>
+      Math.abs(nearest._1 - (p.x + d._1)) + Math.abs(nearest._2 - (p.y + d._2))
+    }
 
 private case class ConnectionPlayer(playerId: String, userId: Option[String])
 private case class ScheduledSave(
@@ -340,23 +345,29 @@ class GameState(
                     val nx = (player.x + dx).max(0).min(GRID_W - 1)
                     val ny = (player.y + dy).max(0).min(GRID_H - 1)
                     if nx == player.x && ny == player.y then (players, None)
+                    else if Rules.isWall(nx, ny) then (players, None)
                     else
-                      val ateFood = food.contains((nx, ny))
+                      val jump     = Rules.portalAt(nx, ny).filter(_ => tick - player.lastPortalTick > 2)
+                      val (tx, ty) = jump.getOrElse((nx, ny))
+                      val stepped  = player.copy(
+                        x = tx,
+                        y = ty,
+                        lastPortalTick = if jump.isDefined then tick else player.lastPortalTick
+                      )
+                      val ateFood = food.contains((tx, ty))
                       val moved =
                         if ateFood then
-                          val streak = nextCombo(player.combo, player.lastEatTick, tick)
-                          val effect = Rules.rollPowerup(Random.nextDouble())
+                          val streak  = nextCombo(player.combo, player.lastEatTick, tick)
+                          val effect  = Rules.rollPowerup(Random.nextDouble())
                           val effects = effect.fold(player.effects)(e => player.effects.updated(e, POWERUP_TICKS))
-                          player.copy(
-                            x = nx,
-                            y = ny,
-                            points = player.points + 1 + pelletValue(waveAt(tick), player.upgrades, streak, player.overclock, effects.keySet),
+                          stepped.copy(
+                            points = stepped.points + 1 + pelletValue(waveAt(tick), player.upgrades, streak, player.overclock, effects.keySet),
                             combo = streak,
                             lastEatTick = tick,
                             effects = effects
                           )
-                        else player.copy(x = nx, y = ny, points = player.points + 1)
-                      (players.updated(playerId, moved), Some((nx, ny, ateFood)))
+                        else stepped.copy(points = stepped.points + 1)
+                      (players.updated(playerId, moved), Some((tx, ty, ateFood)))
                   case _ => (players, None)
               }
       _ <- move.traverse_ { case (nx, ny, ateFood) =>
@@ -460,12 +471,16 @@ class GameState(
                     if rx == 0 && ry == 0 then None
                     else if Math.abs(rx) >= Math.abs(ry) then Some((rx.sign, 0))
                     else Some((0, ry.sign))
-                val (dx, dy) = chaseDir.getOrElse(DIRS(Random.nextInt(DIRS.size)))
+                val openDirs = DIRS.filter(d => Rules.isOpen(m.x + d._1, m.y + d._2))
+                val (dx, dy) = chaseDir.filter(d => Rules.isOpen(m.x + d._1, m.y + d._2))
+                  .getOrElse(if openDirs.isEmpty then (0, 0) else openDirs(Random.nextInt(openDirs.size)))
                 val steps    = Rules.monsterSteps(m.kind)
-                val moved = m.copy(
-                  x = (m.x + dx * steps).max(0).min(GRID_W - 1),
-                  y = (m.y + dy * steps).max(0).min(GRID_H - 1)
-                )
+                def stepFrom(pos: (Int, Int)): (Int, Int) =
+                  val nx = (pos._1 + dx).max(0).min(GRID_W - 1)
+                  val ny = (pos._2 + dy).max(0).min(GRID_H - 1)
+                  if Rules.isWall(nx, ny) then pos else (nx, ny)
+                val after = (1 to steps).foldLeft((m.x, m.y))((pos, _) => stepFrom(pos))
+                val moved = m.copy(x = after._1, y = after._2)
                 // Repel: push monster 1 step away from each nearby repeller (radius 3)
                 repellers.foldLeft(moved) { (mon, p) =>
                   val dist = Math.abs(p.x - mon.x) + Math.abs(p.y - mon.y)
@@ -546,7 +561,7 @@ class GameState(
                   val free = for
                     x <- (0 until GRID_W).toVector
                     y <- (0 until GRID_H).toVector
-                    if !occupied.contains((x, y))
+                    if !occupied.contains((x, y)) && !Rules.isWall(x, y)
                   yield (x, y)
                   ms ++ Random.shuffle(free).take(target - ms.size).zipWithIndex.map { case ((x, y), i) =>
                     Monster(x, y, Rules.monsterKindFor(wave, ms.size + i))
@@ -576,7 +591,9 @@ class GameState(
                 val (dx, dy) =
                   if Rules.isSteering(p, currentTick) then (p.steerDx, p.steerDy)
                   else if p.upgrades.contains("pathfinder") then dirTowardFood(p, food, DIRS)
-                  else DIRS(Random.nextInt(DIRS.size))
+                  else
+                    val open = DIRS.filter(d => Rules.isOpen(p.x + d._1, p.y + d._2))
+                    if open.isEmpty then (0, 0) else open(Random.nextInt(open.size))
                 val steps = Rules.moveSteps(p.upgrades, p.effects.keySet)
                 List.fill(steps)(()).traverse_(_ => movePlayer(p.id, dx, dy, currentTick))
               }
@@ -598,12 +615,7 @@ class GameState(
     val freshFood = initialFood(FOOD_COUNT)
     for
       _ <- playersRef.update { ps =>
-             val cells = Random.shuffle(
-               for
-                 x <- (0 until GRID_W).toVector
-                 y <- (0 until GRID_H).toVector
-               yield (x, y)
-             )
+             val cells = Random.shuffle(openCells)
              ps.toList.zipWithIndex.map { case ((id, p), idx) =>
                val (nx, ny) = cells(idx % cells.size)
                id -> p.copy(
@@ -618,6 +630,7 @@ class GameState(
                  steerDy = 0,
                  steerTick = -1000,
                  lastDashTick = -1000,
+                 lastPortalTick = -1000,
                  x = nx,
                  y = ny
                )
@@ -658,7 +671,7 @@ object GameState:
       food       <- Ref.of[IO, Set[(Int, Int)]](initialFood(FOOD_COUNT))
       eaten      <- Ref.of[IO, List[(Int, Int)]](Nil)
       wandered   <- Ref.of[IO, List[(Int, Int)]](Nil)
-      initMs      = List.fill(MONSTER_COUNT)(Monster(Random.nextInt(GRID_W), Random.nextInt(GRID_H), GRUNT))
+      initMs      = Random.shuffle(openCells).take(MONSTER_COUNT).map((x, y) => Monster(x, y, GRUNT)).toList
       monsters   <- Ref.of[IO, List[Monster]](initMs)
       tickCount  <- Ref.of[IO, Int](0)
     yield GameState(store, players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount)

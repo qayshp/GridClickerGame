@@ -57,6 +57,29 @@ class RulesSuite extends FunSuite:
     assertEquals(Rules.monsterTarget(3), Rules.targetMonsters(3))
   }
 
+  test("walls stay inside the board and leave the border open") {
+    assert(!Rules.isWall(0, 0))
+    assert(!Rules.isWall(Rules.GRID_W - 1, 5))
+    assert(!Rules.isWall(5, Rules.GRID_H - 1))
+    assert(Rules.isWall(3, 2))
+    assert(!Rules.isWall(5, 4))
+  }
+
+  test("portals pair up and sit on open cells") {
+    Rules.PORTALS.foreach { case (from, to) =>
+      assertEquals(Rules.portalAt(to._1, to._2), Some(from))
+      assert(Rules.isOpen(from._1, from._2), s"portal $from must be open")
+      assert(Rules.isOpen(to._1, to._2), s"portal $to must be open")
+    }
+  }
+
+  test("pathfinder steers around a wall instead of into it") {
+    val p   = Player("p", 2, 2, "#fff", "p", true, 0, Set.empty)
+    val dir = dirTowardFood(p, Set((5, 2)), Vector((0, -1), (0, 1), (-1, 0), (1, 0)))
+    assert(Rules.isOpen(2 + dir._1, 2 + dir._2), s"$dir runs into a wall")
+    assert(dir != (0, 0))
+  }
+
   test("targetMonsters grows to the cap") {
     assertEquals(Rules.targetMonsters(1), Rules.MONSTER_COUNT)
     assertEquals(Rules.targetMonsters(4), Rules.MONSTER_COUNT + 3)

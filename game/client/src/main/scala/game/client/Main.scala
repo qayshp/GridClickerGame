@@ -399,6 +399,13 @@ object Main:
     for y <- 0 to GRID_H do
       ctx.beginPath(); ctx.moveTo(0, y * c); ctx.lineTo(w, y * c); ctx.stroke()
 
+    for
+      gx <- 0 until GRID_W
+      gy <- 0 until GRID_H
+      if Rules.isWall(gx, gy)
+    do drawWall(ctx, gx, gy, c)
+    for ((gx, gy), partner) <- Rules.PORTALS do drawPortal(ctx, gx, gy, partner, c)
+
     for f <- food do drawFood(ctx, f, c)
     for m <- monsters do drawMonster(ctx, m, c)
     for (_, p) <- players do drawPlayer(ctx, p, p.id == myId, c)
@@ -491,6 +498,43 @@ object Main:
         ctx.fillStyle = "#ffaa44"
         ctx.fillText(Rules.modifierShort(modifier), w / 2, lineY)
       ctx.restore()
+
+  def drawWall(ctx: CanvasRenderingContext2D, x: Int, y: Int, c: Int): Unit =
+    val px = x * c
+    val py = y * c
+    ctx.save()
+    ctx.fillStyle = "#1b2333"
+    ctx.fillRect(px, py, c, c)
+    ctx.fillStyle = "#2b3750"
+    ctx.fillRect(px, py, c, Math.max(2, c / 7))
+    ctx.strokeStyle = "#3a4a6a"
+    ctx.lineWidth = 1
+    ctx.strokeRect(px + 0.5, py + 0.5, c - 1, c - 1)
+    ctx.restore()
+
+  def drawPortal(
+    ctx: CanvasRenderingContext2D,
+    x: Int,
+    y: Int,
+    partner: (Int, Int),
+    c: Int
+  ): Unit =
+    val px    = x * c
+    val py    = y * c
+    val color = if y < GRID_H / 2 then "#44ddff" else "#cc66ff"
+    ctx.save()
+    ctx.globalAlpha = 0.16
+    ctx.fillStyle   = color
+    ctx.fillRect(px, py, c, c)
+    ctx.globalAlpha = 0.85
+    ctx.strokeStyle = color
+    ctx.shadowColor = color
+    ctx.shadowBlur  = 10
+    ctx.lineWidth   = 1.5
+    ctx.beginPath(); ctx.arc(px + c / 2.0, py + c / 2.0, c * 0.30, 0, 2 * Math.PI); ctx.stroke()
+    ctx.fillStyle = color
+    ctx.beginPath(); ctx.arc(px + c / 2.0, py + c / 2.0, (c * 0.10).max(1.5), 0, 2 * Math.PI); ctx.fill()
+    ctx.restore()
 
   def drawMonster(ctx: CanvasRenderingContext2D, m: Monster, c: Int): Unit =
     val mx  = m.x * c

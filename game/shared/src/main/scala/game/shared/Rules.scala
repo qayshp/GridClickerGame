@@ -127,6 +127,24 @@ object Rules:
 
   def waveAt(tick: Int): Int = tick / TICKS_PER_WAVE + 1
 
+  /** Deterministic pillar walls that break up the open board. */
+  def isWall(x: Int, y: Int): Boolean =
+    x > 0 && y > 0 && x < GRID_W - 1 && y < GRID_H - 1 &&
+      (((x % 7 == 3) || (x % 7 == 4)) && y % 5 == 2 || (x == 15 && y >= 7 && y <= 12))
+
+  /** Paired teleport pads. Stepping onto one moves you to its partner. */
+  val PORTALS: Map[(Int, Int), (Int, Int)] = Map(
+    (5, 4)   -> (24, 15),
+    (24, 15) -> (5, 4),
+    (24, 4)  -> (5, 15),
+    (5, 15)  -> (24, 4)
+  )
+
+  def portalAt(x: Int, y: Int): Option[(Int, Int)] = PORTALS.get((x, y))
+
+  def isOpen(x: Int, y: Int): Boolean =
+    x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && !isWall(x, y)
+
   /** Monsters the board should hold during a wave: 3 at wave 1, +1 per wave, capped at 8. */
   def targetMonsters(wave: Int): Int =
     Math.min(MAX_MONSTERS, MONSTER_COUNT + (wave - 1))

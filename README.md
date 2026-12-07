@@ -51,6 +51,11 @@ Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over ag
 | Magnet II ◆ | 90 pts | Pulls two pellets closer each tick |
 | Overclock ⟳ | 60 pts, +50% per level | Repeatable: +1 point per pellet at every level |
 
+### Terrain
+
+- **Pillars** of solid wall break up the open board. Players, monsters and pellets all respect them, and the Pathfinder steers around them.
+- **Teleport pads** come in two colours. Stepping on a pad drops you on its partner across the board, with a short cooldown so you do not bounce straight back.
+
 ### Timed power-ups
 
 Eating a pellet has an 8% chance to drop a temporary effect that lasts 20 seconds:
