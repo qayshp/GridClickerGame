@@ -35,7 +35,7 @@ final class SoloSession(
   private def tickLoop(gs: GameState): IO[Nothing] =
     IO.defer {
       IO.sleep((1000 / speed).millis) *>
-        (if paused then IO.unit else gs.tick())
+        IO.defer(if paused then IO.unit else gs.tick())
     }.foreverM
 
   def start(): Unit =

@@ -1,0 +1,165 @@
+import { expect, test, type Page } from "@playwright/test";
+
+type Player = {
+  id: string;
+  x: number;
+  y: number;
+  points?: number;
+  prestige?: number;
+  steerDx?: number;
+  steerDy?: number;
+  lastDashTick?: number;
+  upgrades?: string[];
+};
+
+type GameState = {
+  tick: number;
+  wave?: number;
+  modifier?: string;
+  players: Record<string, Player>;
+  monsters: unknown[];
+};
+
+const gameState = (page: Page) =>
+  page.evaluate(() => JSON.parse((window as any).__pixelGridState) as GameState);
+
+function soloPlayer(state: GameState): Player {
+  const player = state.players["solo"];
+  expect(player, "solo player is present").toBeTruthy();
+  return player;
+}
+
+async function open(page: Page, query = ""): Promise<GameState> {
+  await page.goto(`/${query}`);
+  await page.waitForFunction(() => Boolean((window as any).__pixelGridState), null, { timeout: 30_000 });
+  return gameState(page);
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  await page.waitForTimeout(200);
+  await page.screenshot({
+    path: `artifacts/pixel-grid-test/e2e/${test.info().project.name}-${name}.png`,
+    fullPage: true,
+  });
+}
+
+/** Pause the solo loop and wait for the frame pump to apply the debug placement. */
+async function openPausedAt(page: Page, query: string, x: number, y: number): Promise<Player> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await open(page, query);
+    await page.click("#pause-btn");
+    try {
+      await expect
+        .poll(
+          async () => {
+            const player = soloPlayer(await gameState(page));
+            return `${player.x},${player.y}`;
+          },
+          { timeout: 5_000 },
+        )
+        .toBe(`${x},${y}`);
+      return soloPlayer(await gameState(page));
+    } catch {
+      // A tick raced the pause; reopen and try again.
+    }
+  }
+  throw new Error(`could not pause the solo player at ${x},${y}`);
+}
+
+test("solo practice starts with bots and responds to steering", async ({ page }) => {
+  const initial = await open(page);
+  expect(Object.keys(initial.players)).toHaveLength(3);
+  await expect(page.locator("#status")).toContainText("Solo practice");
+  await expect(page.locator("#shop-panel")).toBeVisible();
+  await expect(page.locator("#pause-btn")).toBeVisible();
+  await expect(page.locator("#speed-btn")).toContainText("1×");
+
+  // No horizontal overflow on either viewport.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await shot(page, "solo-start");
+
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => soloPlayer(await gameState(page)).steerDx ?? 0).toBe(-1);
+  await expect(page.locator("#status")).toContainText("manual");
+});
+
+test("dash moves several cells and starts its cooldown", async ({ page }) => {
+  const before = await openPausedAt(page, "?debugTick=10&debugAt=10,10", 10, 10);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+
+  await expect
+    .poll(async () => soloPlayer(await gameState(page)).lastDashTick ?? -1, { timeout: 5_000 })
+    .toBeGreaterThanOrEqual(10);
+
+  const after = soloPlayer(await gameState(page));
+  expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeGreaterThan(1);
+  await shot(page, "dash");
+});
+
+test("shop purchase and prestige update the run", async ({ page }) => {
+  await open(page, "?debugPoints=600");
+  const pathfinder = page.locator("#upgrade-pathfinder-btn");
+  await expect(pathfinder).toBeEnabled();
+  await pathfinder.click();
+  await expect(pathfinder).toContainText(/owned/i);
+  await expect(pathfinder).toBeDisabled();
+  await shot(page, "shop");
+
+  const prestige = page.locator("#prestige-btn");
+  await expect(prestige).toBeEnabled();
+  page.once("dialog", (dialog) => dialog.accept());
+  await prestige.click();
+
+  await expect.poll(async () => soloPlayer(await gameState(page)).prestige ?? 0).toBe(1);
+  expect(soloPlayer(await gameState(page)).points ?? 0).toBeLessThan(100);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("pixelGridPrestige"))).toBe("1");
+  await shot(page, "prestige");
+});
+
+test("fog wave limits vision and respects the monster cap", async ({ page }) => {
+  // Fast-forwarding 661 frames keeps the pump busy, so pause after boot and
+  // wait for the state to catch up rather than pinning an exact cell.
+  await open(page, "?debugTick=661");
+  await page.click("#pause-btn");
+  await expect.poll(async () => (await gameState(page)).wave ?? 1).toBe(12);
+
+  const state = await gameState(page);
+  expect(state.modifier).toBe("fog");
+  expect(state.monsters).toHaveLength(8);
+  await shot(page, "fog");
+});
+
+test("dashing through a portal teleports to its partner", async ({ page }) => {
+  await openPausedAt(page, "?debugTick=10&debugAt=4,4", 4, 4);
+
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+
+  await expect
+    .poll(
+      async () => {
+        const player = soloPlayer(await gameState(page));
+        return `${player.x},${player.y}`;
+      },
+      { timeout: 5_000 },
+    )
+    .toBe("26,15");
+  await shot(page, "portal");
+});
+
+test("pause freezes the tick and resume advances it", async ({ page }) => {
+  await open(page);
+  await page.click("#pause-btn");
+  await expect(page.locator("#pause-btn")).toContainText("Resume");
+
+  // Let any tick already in flight land, then confirm the loop stays frozen.
+  await page.waitForTimeout(1_200);
+  const tick = (await gameState(page)).tick;
+  await page.waitForTimeout(1_500);
+  expect((await gameState(page)).tick).toBe(tick);
+  await shot(page, "paused");
+
+  await page.click("#pause-btn");
+  await expect.poll(async () => (await gameState(page)).tick, { timeout: 5_000 }).toBeGreaterThan(tick);
+});

@@ -1,5 +1,7 @@
 package game.shared
 
+import cats.effect.IO
+import cats.effect.std.Queue
 import cats.effect.unsafe.implicits.global
 import munit.FunSuite
 import upickle.default.*
@@ -31,6 +33,28 @@ class GameStateSuite extends FunSuite:
     assertEquals(player.map(_.points), Some(0))
     assertEquals(player.map(_.combo), Some(0))
     assertEquals(player.map(_.upgrades), Some(Set.empty[String]))
+  }
+
+  test("debug fast-forward reaches later waves without flooding the frame queue") {
+    def drain(q: Queue[IO, Option[String]]): IO[List[String]] =
+      q.tryTake.flatMap {
+        case Some(Some(json)) => drain(q).map(json :: _)
+        case _                => IO.pure(Nil)
+      }
+
+    val frames = (for
+      gs <- GameState.make(PlayerStore.noop)
+      q  <- gs.connect("c1")
+      _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
+      _  <- gs.debugFastForward(661)
+      fs <- drain(q)
+    yield fs).unsafeRunSync()
+
+    val state = read[ServerState](frames.last)
+    assertEquals(state.tick, 661)
+    assertEquals(state.wave, 12)
+    assertEquals(state.modifier, "fog")
+    assert(frames.size < 5, s"fast-forward queued ${frames.size} frames")
   }
 
   test("tick broadcasts a frame and moves the player at most one cell") {

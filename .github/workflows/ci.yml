@@ -31,3 +31,45 @@ jobs:
       - name: Compile client and server
         working-directory: game
         run: sbt -batch "client/compile" "server/compile"
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+
+      - uses: sbt/setup-sbt@v1
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build deployable bundle
+        run: bash deploy/sites/prepare.sh
+
+      - name: Smoke test the built game
+        run: pnpm exec playwright test
+
+      - name: Upload smoke-test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixel-grid-smoke
+          path: artifacts/pixel-grid-test
+          if-no-files-found: ignore
+          retention-days: 7

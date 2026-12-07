@@ -659,7 +659,12 @@ class GameState(
       _ <- monstersRef.set(fresh)
     yield ()
 
-  def tick(): IO[Unit] =
+  def tick(): IO[Unit] = advance(broadcast = true)
+
+  /** One simulation step. Debug fast-forward skips the per-tick broadcast so a
+    * long jump cannot overflow a client's bounded frame queue.
+    */
+  private def advance(broadcast: Boolean): IO[Unit] =
     for
       currentTick <- tickCountRef.updateAndGet(_ + 1)
       _    <- playersRef.update { ps =>
@@ -699,7 +704,7 @@ class GameState(
       _    <- moveMonsters(currentTick)
       _    <- wanderOneFood()
       _    <- awardObjectives
-      _    <- broadcastCurrent()
+      _    <- if broadcast then broadcastCurrent() else IO.unit
     yield ()
 
   def reset(): IO[Unit] =
@@ -756,7 +761,8 @@ class GameState(
   // Debug hooks used only by the browser solo build's ?debugTick/?debugPoints/?debugAt
   // parameters, so a deployed page can be inspected at later waves without waiting.
   def debugFastForward(ticks: Int): IO[Unit] =
-    (1 to ticks).toList.foldLeft(IO.unit)((acc, _) => acc *> tick())
+    (1 to ticks).toList.foldLeft(IO.unit)((acc, _) => acc *> advance(broadcast = false)) *>
+      broadcastCurrent()
 
   def debugPlace(connId: String, x: Int, y: Int): IO[Unit] =
     for

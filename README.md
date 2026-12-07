@@ -191,9 +191,22 @@ The shared rules and engine have a munit suite (`game/shared/src/test`). Run it 
 cd game && sbt sharedJVM/test
 ```
 
-GitHub Actions runs `sharedJVM/test` and compiles the client and server on every
-push and pull request (`.github/workflows/ci.yml`). Each gameplay change ships
-with rule-level tests, and the CI job is the gate for the branch.
+GitHub Actions runs `sharedJVM/test`, compiles the client and server, builds the
+deployable static bundle with `deploy/sites/prepare.sh`, and runs a headless
+browser smoke suite against that bundle on every push and pull request
+(`.github/workflows/ci.yml`). Each gameplay change ships with rule-level tests,
+and the CI job is the gate for the branch.
+
+The browser suite drives the real solo build at phone (390×844) and desktop
+(1280×900) sizes: solo start, steering, dash, shop, prestige, fog, portals and
+pause. It writes screenshots to `artifacts/pixel-grid-test/e2e`, which CI
+uploads as the `pixel-grid-smoke` artifact. Run it locally with:
+
+```bash
+bash deploy/sites/prepare.sh
+pnpm exec playwright install chromium   # once
+pnpm exec playwright test
+```
 
 Run `pnpm build` from the repository root to validate TypeScript, build both
 services, link the Scala.js client, and compile the Scala server. On a 4 GB

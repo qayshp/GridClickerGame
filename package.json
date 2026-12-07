@@ -1,16 +1,19 @@
 {
   "name": "workspace",
   "version": "0.0.0",
+  "packageManager": "pnpm@10.34.9",
   "license": "MIT",
   "scripts": {
     "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
     "build": "pnpm run typecheck && pnpm -r --if-present run build && pnpm run build:scala-server",
     "build:scala-server": "cd game && sbt server/compile",
     "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --if-present run typecheck"
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --if-present run typecheck",
+    "test:e2e": "playwright test"
   },
   "private": true,
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "typescript": "~5.9.3"
   }
 }
