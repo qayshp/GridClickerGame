@@ -51,6 +51,18 @@ Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over ag
 | Magnet II ◆ | 90 pts | Pulls two pellets closer each tick |
 | Overclock ⟳ | 60 pts, +50% per level | Repeatable: +1 point per pellet at every level |
 
+### Run objectives
+
+Each run lists five objectives under the players bar. They pay points the first time they complete and reset with the game:
+
+| Objective | Reward |
+|---|---|
+| Eat 20 pellets | +10 |
+| Reach a 6 combo | +15 |
+| Survive to wave 5 | +20 |
+| Buy 4 upgrades | +15 |
+| Dash 10 times | +10 |
+
 ### Terrain
 
 - **Pillars** of solid wall break up the open board. Players, monsters and pellets all respect them, and the Pathfinder steers around them.

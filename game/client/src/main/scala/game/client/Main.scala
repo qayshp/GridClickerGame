@@ -239,6 +239,7 @@ object Main:
         kickAnims(ctx, canvas)
 
       updateLeaderboard(state.players)
+      updateObjectives(state.objectives)
       players.get(myId).foreach { me =>
         val pts    = s"${me.points} pts"
         val combo  = if me.combo >= 2 then s"  •  ×${me.combo} combo" else ""
@@ -359,6 +360,18 @@ object Main:
       s"""<span class="lb-chip$cls">$dot ${p.name}$you <span class="lb-score">${p.points}</span></span>"""
     }.mkString
     el.innerHTML = s"""<span class="lb-label">Players</span>$chips"""
+
+  def updateObjectives(objs: List[Objective]): Unit =
+    val el = dom.document.getElementById("objectives")
+    if el == null then return
+    if objs.isEmpty then el.innerHTML = ""
+    else
+      val chips = objs.map { o =>
+        val done = if o.done then " done" else ""
+        val mark = if o.done then "✔ " else ""
+        s"""<span class="obj-chip$done">$mark${o.label} <span class="obj-prog">${o.progress}/${o.target}</span> <span class="obj-reward">+${o.reward}</span></span>"""
+      }.mkString
+      el.innerHTML = s"""<span class="obj-label">Objectives</span>$chips"""
 
   def send(msg: ClientMsg): Unit =
     if soloSession != null then soloSession.send(msg)

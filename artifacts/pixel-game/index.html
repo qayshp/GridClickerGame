@@ -205,6 +205,37 @@
     .lb-offline .lb-score { color: #776644; }
     .lb-you { color: #aaaaff; font-size: 0.85em; }
 
+    /* Objectives */
+    #objectives {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 4px 8px;
+      width: 100%;
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+    .obj-label {
+      font-size: 9px;
+      letter-spacing: 2px;
+      color: #4444aa;
+      text-transform: uppercase;
+    }
+    .obj-chip {
+      font-size: clamp(9px, 1.8vw, 11px);
+      color: #bbbcdd;
+      background: #0d0d1e;
+      border: 1px solid #1e1e40;
+      border-radius: 3px;
+      padding: 1px 6px;
+      white-space: nowrap;
+    }
+    .obj-chip.done { color: #88ffaa; border-color: #225533; background: #0a1a10; }
+    .obj-prog { color: #7777aa; }
+    .obj-chip.done .obj-prog { color: #55cc88; }
+    .obj-reward { color: #ffd166; }
+
     footer {
       margin-top: 6px;
       font-size: clamp(9px, 2vw, 11px);
@@ -245,6 +276,7 @@
     <button id="upgrade-overclock-btn" class="upgrade-btn" disabled>Overclock ⟳  —  60 pts</button>
   </div>
   <div id="leaderboard"></div>
+  <div id="objectives"></div>
   <button id="reset-btn">⟳ Reset Game</button>
   <footer>
     Steer with arrows/WASD, click or swipe &nbsp;·&nbsp;

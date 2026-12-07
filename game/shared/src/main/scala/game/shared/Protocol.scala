@@ -32,6 +32,15 @@ object ClientMsg:
   case class Dir(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
   case class Dash(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
 
+case class Objective(
+  id: String,
+  label: String,
+  progress: Int,
+  target: Int,
+  reward: Int,
+  done: Boolean
+) derives ReadWriter
+
 case class FoodPos(x: Int, y: Int) derives ReadWriter
 case class Monster(x: Int, y: Int, kind: String = "grunt") derives ReadWriter
 
@@ -43,5 +52,6 @@ case class ServerState(
   monsters: List[Monster],
   tick: Int,
   wave: Int = 1,
-  modifier: String = ""
+  modifier: String = "",
+  objectives: List[Objective] = Nil
 ) derives ReadWriter

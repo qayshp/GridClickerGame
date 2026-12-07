@@ -69,7 +69,9 @@ class GameState(
   eatenRef:      Ref[IO, List[(Int, Int)]],
   wanderRef:     Ref[IO, List[(Int, Int)]],
   monstersRef:   Ref[IO, List[Monster]],
-  tickCountRef:  Ref[IO, Int]
+  tickCountRef:  Ref[IO, Int],
+  statsRef:      Ref[IO, RunStats],
+  claimedRef:    Ref[IO, Set[String]]
 ):
   private val DIRS = Vector((0,-1),(0,1),(-1,0),(1,0))
 
@@ -81,6 +83,7 @@ class GameState(
       wandered <- wanderRef.get
       monsters <- monstersRef.get
             ticks    <- tickCountRef.get
+      stats    <- statsRef.get
       wave      = waveAt(ticks)
       json      = write(ServerState(
                     ps,
@@ -89,8 +92,9 @@ class GameState(
                     wandered.map(p => FoodPos(p._1, p._2)),
                     monsters,
                     ticks,
-                    wave,
-                    modifierFor(wave)
+                                        wave,
+                    modifierFor(wave),
+                    Objectives.forStats(stats.copy(wave = wave))
                   ))
       conns <- connsRef.get
       _     <- conns.values.toList.parTraverse_(_.tryOffer(Some(json)).void)
@@ -281,7 +285,10 @@ class GameState(
                              else (players, false)
                            case _ => (players, false)
                        }
-        _ <- if changed then broadcastCurrent() else IO.unit
+        _ <- if changed then {
+             statsRef.update(s => s.copy(upgradesBought = s.upgradesBought + 1)) *>
+               awardObjectives *> broadcastCurrent()
+           } else IO.unit
       yield ()
 
   /// Manual steering: remember the direction so the next ticks follow it.
@@ -333,7 +340,10 @@ class GameState(
       _ <- started.traverse_ { case (playerId, dirX, dirY) =>
              List.fill(Rules.DASH_STEPS)(()).traverse_(_ => movePlayer(playerId, dirX, dirY, tick))
            }
-      _ <- if started.nonEmpty then broadcastCurrent() else IO.unit
+      _ <- if started.nonEmpty then {
+             statsRef.update(s => s.copy(dashes = s.dashes + 1)) *>
+               awardObjectives *> broadcastCurrent()
+           } else IO.unit
     yield ()
 
   private def movePlayer(playerId: String, dx: Int, dy: Int, tick: Int): IO[Unit] =
@@ -367,11 +377,13 @@ class GameState(
                             effects = effects
                           )
                         else stepped.copy(points = stepped.points + 1)
-                      (players.updated(playerId, moved), Some((tx, ty, ateFood)))
+                      (players.updated(playerId, moved), Some((tx, ty, ateFood, if ateFood then moved.combo else 0)))
                   case _ => (players, None)
               }
-      _ <- move.traverse_ { case (nx, ny, ateFood) =>
-             if ateFood then eatenRef.update(_ :+ (nx, ny)) *> eatFood(food, nx, ny, tick)
+      _ <- move.traverse_ { case (nx, ny, ateFood, combo) =>
+             if ateFood then
+               statsRef.update(s => s.copy(pellets = s.pellets + 1, maxCombo = s.maxCombo.max(combo))) *>
+                 eatenRef.update(_ :+ (nx, ny)) *> eatFood(food, nx, ny, tick)
              else IO.unit
            }
     yield ()
@@ -433,7 +445,10 @@ class GameState(
                                                (players.updated(p.id, updated), true)
                                              case _ => (players, false)
                                          }
-                              _ <- (if awarded then eatenRef.update(_ :+ pos) *> eatFood(cur, pos._1, pos._2, tick) else IO.unit)
+                              _ <- (if awarded then
+                                      statsRef.update(s => s.copy(pellets = s.pellets + 1)) *>
+                                        eatenRef.update(_ :+ pos) *> eatFood(cur, pos._1, pos._2, tick)
+                                    else IO.unit)
                             yield ()
                  yield ()
                }
@@ -608,6 +623,7 @@ class GameState(
               }
       _    <- moveMonsters(currentTick)
       _    <- wanderOneFood()
+      _    <- awardObjectives
       _    <- broadcastCurrent()
     yield ()
 
@@ -650,6 +666,8 @@ class GameState(
              monstersRef.set(placed._1)
            }
       _ <- tickCountRef.set(0)
+      _ <- statsRef.set(RunStats())
+      _ <- claimedRef.set(Set.empty)
       _ <- broadcastCurrent()
     yield ()
 
@@ -658,6 +676,27 @@ class GameState(
 
   /** Snapshot of the current players, used by the solo-mode bot loop. */
   def playersSnapshot: IO[Map[String, Player]] = playersRef.get
+
+  /** Pay out any objective that just completed (each pays once per run). */
+  private def awardObjectives: IO[Unit] =
+    for
+      tick    <- tickCountRef.get
+      stats   <- statsRef.get
+      claimed <- claimedRef.get
+      earned   = Objectives.forStats(stats.copy(wave = waveAt(tick)))
+                   .filter(o => o.done && !claimed.contains(o.id))
+      _ <- if earned.isEmpty then IO.unit
+           else
+             for
+               _ <- playersRef.update { ps =>
+                      ps.map { case (id, p) =>
+                        if p.online then id -> p.copy(points = p.points + earned.map(_.reward).sum)
+                        else id -> p
+                      }
+                    }
+               _ <- claimedRef.update(_ ++ earned.map(_.id))
+             yield ()
+    yield ()
 
 object GameState:
   def make(store: PlayerStore): IO[GameState] =
@@ -674,4 +713,6 @@ object GameState:
       initMs      = Random.shuffle(openCells).take(MONSTER_COUNT).map((x, y) => Monster(x, y, GRUNT)).toList
       monsters   <- Ref.of[IO, List[Monster]](initMs)
       tickCount  <- Ref.of[IO, Int](0)
-    yield GameState(store, players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount)
+      stats      <- Ref.of[IO, RunStats](RunStats())
+      claimed    <- Ref.of[IO, Set[String]](Set.empty)
+    yield GameState(store, players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount, stats, claimed)
