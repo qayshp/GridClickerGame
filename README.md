@@ -80,6 +80,10 @@ Eating a pellet has an 8% chance to drop a temporary effect that lasts 20 second
 
 Active effects are listed in the top-left of the board and shown in the HUD.
 
+### Hall of fame
+
+The browser keeps your five best runs (name, points and wave) in local storage. They appear as `Best` chips next to the player list and are recorded whenever you reset or prestige, so a run is never lost to a refresh.
+
 ### Co-op support
 
 - **Gift** — the gift button sends 5 of your points to the lowest-scoring player, who receives 8. There is a 10-second cooldown. It works in solo too, so you can top up a struggling bot.

@@ -50,20 +50,22 @@ class GameStateSuite extends FunSuite:
   }
 
   test("a manual direction is followed on the next tick") {
-    val (before, after) = (for
+    val (before, dir, after) = (for
       gs <- GameState.make(PlayerStore.noop)
       _  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       ps <- gs.playersSnapshot
       p   = ps("c1")
-      dx  = if p.x < Rules.GRID_W - 1 then 1 else -1
-      _  <- gs.handle("c1", ClientMsg.Dir(dx, 0))
+      d   = List((1, 0), (-1, 0), (0, 1), (0, -1)).find { case (dx, dy) =>
+              Rules.isOpen(p.x + dx, p.y + dy) && Rules.portalAt(p.x + dx, p.y + dy).isEmpty
+            }.getOrElse((1, 0))
+      _  <- gs.handle("c1", ClientMsg.Dir(d._1, d._2))
       _  <- gs.tick()
       ps2 <- gs.playersSnapshot
-    yield (p, ps2("c1"))).unsafeRunSync()
+    yield (p, d, ps2("c1"))).unsafeRunSync()
 
-    assertEquals(after.x, before.x + (if before.x < Rules.GRID_W - 1 then 1 else -1))
-    assertEquals(after.y, before.y)
+    assertEquals(after.x, before.x + dir._1)
+    assertEquals(after.y, before.y + dir._2)
   }
 
   test("dash moves several cells then waits for its cooldown") {
@@ -73,10 +75,14 @@ class GameStateSuite extends FunSuite:
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       ps <- gs.playersSnapshot
       p   = ps("c1")
-      dx  = if p.x < Rules.GRID_W - 3 then 1 else -1
-      _  <- gs.handle("c1", ClientMsg.Dash(dx, 0))
+      d   = List((1, 0), (-1, 0), (0, 1), (0, -1)).find { case (dx, dy) =>
+              (1 to Rules.DASH_STEPS).forall { i =>
+                Rules.isOpen(p.x + dx * i, p.y + dy * i) && Rules.portalAt(p.x + dx * i, p.y + dy * i).isEmpty
+              }
+            }.getOrElse((1, 0))
+      _  <- gs.handle("c1", ClientMsg.Dash(d._1, d._2))
       ps2 <- gs.playersSnapshot
-      _  <- gs.handle("c1", ClientMsg.Dash(dx, 0))
+      _  <- gs.handle("c1", ClientMsg.Dash(d._1, d._2))
       ps3 <- gs.playersSnapshot
     yield (p, ps2("c1"), ps3("c1"))).unsafeRunSync()
 

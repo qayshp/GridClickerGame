@@ -9,8 +9,10 @@ import scala.scalajs.js
 
 case class EatAnim(x: Int, y: Int, startMs: Double)
 case class WanderAnim(x: Int, y: Int, startMs: Double)
+case class HallEntry(name: String, points: Int, wave: Int) derives ReadWriter
 
 object Main:
+  val HALL_KEY    = "pixelGridHall"
   val GRID_W      = 30
   val GRID_H      = 20
   val MAX_CELL    = 28
@@ -34,6 +36,29 @@ object Main:
   var ws: WebSocket = null
   var soloSession: SoloSession = null
 
+  /** Local hall of fame: the best runs finished on this browser. */
+  var hall: List[HallEntry] = Nil
+  var runBestPoints: Int = 0
+  var runBestWave: Int   = 1
+
+  def loadHall(): List[HallEntry] =
+    Option(dom.window.localStorage.getItem(HALL_KEY)).toList
+      .flatMap(_.split("\n").toList)
+      .flatMap { line =>
+        line.split(",").toList match
+          case name :: points :: wave :: Nil =>
+            for
+              p <- points.toIntOption
+              w <- wave.toIntOption
+            yield HallEntry(name, p, w)
+          case _ => None
+      }
+      .sortBy(-_.points)
+      .take(5)
+
+  def saveHall(): Unit =
+    dom.window.localStorage.setItem(HALL_KEY, hall.map(e => s"${e.name},${e.points},${e.wave}").mkString("\n"))
+
   def computeCell(): Int =
     val availW = dom.window.innerWidth.toInt - 4
     val availH = (dom.window.innerHeight * 0.82).toInt
@@ -54,6 +79,7 @@ object Main:
       canvas.height = cell * GRID_H
       renderFrame(ctx, canvas)
 
+    hall = loadHall()
     resize()
     dom.window.addEventListener("resize", (_: Event) => resize())
     status.textContent = "Checking login…"
@@ -144,10 +170,19 @@ object Main:
     val ocBtn = dom.document.getElementById("upgrade-overclock-btn")
     if ocBtn != null then
       ocBtn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("overclock")))
+    def recordRun(): Unit =
+      if runBestPoints > 0 then
+        val safeName = playerName.replace(",", " ").replace("\n", " ").take(12)
+        hall       = (HallEntry(safeName, runBestPoints, runBestWave) :: hall).sortBy(-_.points).take(5)
+        saveHall()
+        runBestPoints = 0
+        runBestWave   = 1
+
     val prBtn = dom.document.getElementById("prestige-btn")
     if prBtn != null then
       prBtn.addEventListener("click", (_: dom.Event) =>
         if dom.window.confirm("Prestige now? Your points, upgrades and combo reset, but every pellet is worth 15% more forever.") then
+          recordRun()
           send(ClientMsg.Prestige())
       )
     val giftBtn = dom.document.getElementById("gift-btn")
@@ -161,6 +196,7 @@ object Main:
     if rstBtn != null then
       rstBtn.addEventListener("click", (_: dom.Event) =>
         if dom.window.confirm("Reset the game? All scores, upgrades, food, monsters and waves will be reset for everyone.") then
+          recordRun()
           send(ClientMsg.Reset())
       )
 
@@ -262,6 +298,9 @@ object Main:
         val mod    = if modifier.nonEmpty then s"  •  ${Rules.modifierShort(modifier)}" else ""
         val fx     = if me.effects.isEmpty then ""
                      else "  •  " + me.effects.toList.sortBy(_._1).map((n, t) => s"${Rules.powerupLabel(n)} ${t}s").mkString(", ")
+        if me.points > runBestPoints then
+          runBestPoints = me.points
+          runBestWave   = wave
         val pres   = if me.prestige > 0 then s"  •  ✦P${me.prestige}" else ""
         status.textContent =
           if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod"
@@ -383,7 +422,11 @@ object Main:
       val cls  = if p.online then "" else " lb-offline"
       s"""<span class="lb-chip$cls">$dot ${p.name}$you <span class="lb-score">${p.points}</span></span>"""
     }.mkString
-    el.innerHTML = s"""<span class="lb-label">Players</span>$chips"""
+    val best = hall.take(3).map { e =>
+      s"""<span class="lb-chip lb-hall">🏆 ${e.name} <span class="lb-score">${e.points}</span></span>"""
+    }.mkString
+    val bestBlock = if best.nonEmpty then s"""<span class="lb-label">Best</span>$best""" else ""
+    el.innerHTML = s"""<span class="lb-label">Players</span>$chips$bestBlock"""
 
   def updateGiftUI(me: Player): Unit =
     val el = dom.document.getElementById("gift-btn")
