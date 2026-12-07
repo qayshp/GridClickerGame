@@ -428,12 +428,12 @@ class GameState(
                }
     yield ()
 
-  // Pure: step the second-closest pellet one square toward p
-  private def applyMagnet(p: Player, food: Set[(Int, Int)]): Set[(Int, Int)] =
+  // Pure: step the pellet at the given rank (1 = second closest) toward p
+  private def applyMagnet(p: Player, food: Set[(Int, Int)], rank: Int = 1): Set[(Int, Int)] =
     if food.size < 2 then food
     else
       val sorted  = food.toVector.sortBy(f => Math.abs(f._1 - p.x) + Math.abs(f._2 - p.y))
-      val target  = sorted(1)
+      val target  = sorted(Math.min(rank, sorted.size - 1))
       val rx      = p.x - target._1
       val ry      = p.y - target._2
       if rx == 0 && ry == 0 then food
@@ -583,9 +583,11 @@ class GameState(
       ps2  <- playersRef.get   // re-read after moves for accurate positions
       // Aura: collect adjacent food for each aura player
       _    <- ps2.values.toList.filter(p => p.online && p.upgrades.contains("aura")).traverse_(applyAura(_, currentTick))
-      // Magnet: pull second-closest pellet one step toward each owner
-      _    <- ps2.values.toList.filter(p => p.online && p.upgrades.contains("magnet")).traverse_ { p =>
-                foodRef.update(applyMagnet(p, _))
+      // Magnet: pull the next-closest pellets one step toward each owner
+      _    <- ps2.values.toList.filter(p => p.online && Rules.magnetReach(p.upgrades) > 0).traverse_ { p =>
+                (1 to Rules.magnetReach(p.upgrades)).toList.foldLeft(IO.unit) { (acc, rank) =>
+                  acc *> foodRef.update(applyMagnet(p, _, rank))
+                }
               }
       _    <- moveMonsters(currentTick)
       _    <- wanderOneFood()

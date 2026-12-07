@@ -46,6 +46,9 @@ Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over ag
 | Aura ◉ | 40 pts | Auto-eats adjacent food after moving |
 | Feast ✹ | 55 pts | Food is worth 50% more |
 | Blink ◈ | 60 pts | Teleports you to a safe cell instead of taking monster damage |
+| Sprint II ⚡ | 75 pts | Moves 3 squares per tick |
+| Ward II ▣ | 85 pts | Monster hits cost 1 point instead of 2 |
+| Magnet II ◆ | 90 pts | Pulls two pellets closer each tick |
 | Overclock ⟳ | 60 pts, +50% per level | Repeatable: +1 point per pellet at every level |
 
 ### Timed power-ups

@@ -54,7 +54,7 @@ final class SoloSession(playerName: String, onFrame: String => Unit):
     (IO.sleep(3.seconds) *> gs.playersSnapshot.flatMap { ps =>
       ps.get(id) match
         case Some(p) if p.online =>
-          val wants = List("pathfinder", "sprint", "bounty", "ward", "aura", "feast", "blink")
+          val wants = List("pathfinder", "sprint", "bounty", "ward", "aura", "feast", "blink", "sprint2", "ward2", "magnet2")
           wants.find(u => !p.upgrades.contains(u) && p.points >= Rules.UPGRADE_COSTS(u)) match
             case Some(u) => gs.handle(id, ClientMsg.BuyUpgrade(u))
             case None if p.points >= Rules.overclockCost(p.overclock) =>

@@ -11,6 +11,7 @@ object Rules:
   val MAX_MONSTERS     = 8
   val MONSTER_DAMAGE   = 5
   val WARD_DAMAGE      = 2
+  val WARD2_DAMAGE     = 1
 
   /** One wave every 60 ticks (one tick per second). */
   val TICKS_PER_WAVE = 60
@@ -90,7 +91,12 @@ object Rules:
     case _        => name
 
   def moveSteps(upgrades: Set[String], effects: Set[String]): Int =
-    (if upgrades.contains("sprint") then 2 else 1) + (if effects.contains(RUSH) then 1 else 0)
+    val base = if upgrades.contains("sprint2") then 3 else if upgrades.contains("sprint") then 2 else 1
+    base + (if effects.contains(RUSH) then 1 else 0)
+
+  /** How many pellets a player's magnet pulls each tick. */
+  def magnetReach(upgrades: Set[String]): Int =
+    if upgrades.contains("magnet2") then 2 else if upgrades.contains("magnet") then 1 else 0
 
   def monsterName(kind: String): String = kind match
     case `STALKER` => "Stalker"
@@ -107,7 +113,10 @@ object Rules:
     "ward"       -> 35,
     "aura"       -> 40,
     "feast"      -> 55,
-    "blink"      -> 60
+    "blink"      -> 60,
+    "sprint2"    -> 75,
+    "ward2"      -> 85,
+    "magnet2"    -> 90
   )
 
   /** Repeatable endgame sink: each level adds +1 point per pellet and costs 50% more. */
@@ -172,7 +181,10 @@ object Rules:
     if combo > 0 && tick - lastEatTick <= COMBO_WINDOW then combo + 1 else 1
 
   def monsterDamage(upgrades: Set[String], kind: String = GRUNT): Int =
-    val base = if upgrades.contains("ward") then WARD_DAMAGE else MONSTER_DAMAGE
+    val base =
+      if upgrades.contains("ward2") then WARD2_DAMAGE
+      else if upgrades.contains("ward") then WARD_DAMAGE
+      else MONSTER_DAMAGE
     if kind == BRUTE then base * 2 else base
 
   /** Collapse arbitrary input into one grid step along the dominant axis. */

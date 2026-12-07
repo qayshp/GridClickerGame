@@ -126,4 +126,13 @@ class RulesSuite extends FunSuite:
   test("ward reduces monster damage") {
     assertEquals(Rules.monsterDamage(Set.empty), Rules.MONSTER_DAMAGE)
     assertEquals(Rules.monsterDamage(Set("ward")), Rules.WARD_DAMAGE)
+    assertEquals(Rules.monsterDamage(Set("ward", "ward2")), Rules.WARD2_DAMAGE)
+  }
+
+  test("tiered upgrades extend sprint, magnet and ward") {
+    assertEquals(Rules.moveSteps(Set("sprint"), Set.empty), 2)
+    assertEquals(Rules.moveSteps(Set("sprint", "sprint2"), Set.empty), 3)
+    assertEquals(Rules.magnetReach(Set.empty), 0)
+    assertEquals(Rules.magnetReach(Set("magnet")), 1)
+    assertEquals(Rules.magnetReach(Set("magnet", "magnet2")), 2)
   }

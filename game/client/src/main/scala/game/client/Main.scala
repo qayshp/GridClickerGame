@@ -132,6 +132,15 @@ object Main:
     val blBtn = dom.document.getElementById("upgrade-blink-btn")
     if blBtn != null then
       blBtn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("blink")))
+    val sp2Btn = dom.document.getElementById("upgrade-sprint2-btn")
+    if sp2Btn != null then
+      sp2Btn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("sprint2")))
+    val wd2Btn = dom.document.getElementById("upgrade-ward2-btn")
+    if wd2Btn != null then
+      wd2Btn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("ward2")))
+    val mg2Btn = dom.document.getElementById("upgrade-magnet2-btn")
+    if mg2Btn != null then
+      mg2Btn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("magnet2")))
     val ocBtn = dom.document.getElementById("upgrade-overclock-btn")
     if ocBtn != null then
       ocBtn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("overclock")))
@@ -323,6 +332,9 @@ object Main:
     setBtn("upgrade-blink-btn",      "Blink ◈",     "Teleport away instead of taking damage", Rules.UPGRADE_COSTS("blink"),      "blink")
     setBtn("upgrade-ward-btn",       "Ward ▣",      "Monster hits cost 2 instead of 5",       Rules.UPGRADE_COSTS("ward"),       "ward")
     setBtn("upgrade-feast-btn",      "Feast ✹",     "Food is worth 50% more",                 Rules.UPGRADE_COSTS("feast"),      "feast")
+    setBtn("upgrade-sprint2-btn",    "Sprint II ⚡", "Moves 3 squares per tick",               Rules.UPGRADE_COSTS("sprint2"),    "sprint2")
+    setBtn("upgrade-ward2-btn",      "Ward II ▣",   "Monster hits cost 1 point",              Rules.UPGRADE_COSTS("ward2"),      "ward2")
+    setBtn("upgrade-magnet2-btn",    "Magnet II ◆", "Pulls two pellets closer each tick",     Rules.UPGRADE_COSTS("magnet2"),    "magnet2")
 
     // Repeatable endgame upgrade: cost rises 50% each level, +1 point per pellet per level.
     val oc = dom.document.getElementById("upgrade-overclock-btn")
