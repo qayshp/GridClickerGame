@@ -13,6 +13,22 @@ import scala.concurrent.duration.*
 final class SoloSession(playerName: String, onFrame: String => Unit, prestige: Int = 0):
   private val connId = "solo"
   private var game: GameState = null
+  private var paused = false
+  private var speed  = 1
+
+  def setPaused(value: Boolean): Unit = paused = value
+  def isPaused: Boolean = paused
+  def currentSpeed: Int = speed
+  def cycleSpeed(): Int =
+    speed = if speed >= 3 then 1 else speed + 1
+    speed
+
+  /** Solo-only tick loop so practice can be paused and sped up. */
+  private def tickLoop(gs: GameState): IO[Nothing] =
+    (for
+      _ <- IO.sleep((1000 / speed).millis)
+      _ <- if paused then IO.unit else gs.tick()
+    yield ()).foreverM
 
   def start(): Unit =
     val boot =
@@ -22,7 +38,7 @@ final class SoloSession(playerName: String, onFrame: String => Unit, prestige: I
         _      <- gs.handle(connId, ClientMsg.Join(playerName, connId, "", prestige))
         _      <- addBot(gs, "bot-nova", "Nova")
         _      <- addBot(gs, "bot-rex", "Rex")
-        _      <- gs.startTickLoop().start
+        _      <- tickLoop(gs).start
         _      <- botLoop(gs, "bot-nova").start
         _      <- botLoop(gs, "bot-rex").start
       yield (gs, frames)

@@ -40,6 +40,33 @@ object Main:
   var hall: List[HallEntry] = Nil
   var runBestPoints: Int = 0
   var runBestWave: Int   = 1
+  var muted: Boolean = false
+  var audioCtx: js.Dynamic = null
+  var hitFlashUntil: Double = 0.0
+
+  /** Tiny synthesized blips; failures are silent so audio never breaks play. */
+  def beep(freq: Double, ms: Int, kind: String = "sine"): Unit =
+    if muted then return
+    try
+      if audioCtx == null then
+        val modern = js.Dynamic.global.selectDynamic("AudioContext")
+        val ctor   = if !js.isUndefined(modern) && modern != null then modern
+                     else js.Dynamic.global.selectDynamic("webkitAudioContext")
+        audioCtx = js.Dynamic.newInstance(ctor)()
+      val ctx  = audioCtx
+      val osc  = ctx.createOscillator()
+      val gain = ctx.createGain()
+      osc.`type` = kind
+      osc.frequency.value = freq
+      gain.gain.value = 0.04
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start()
+      dom.window.setTimeout(
+        () => try { osc.stop(); gain.disconnect() } catch case _: Throwable => (),
+        ms
+      )
+    catch case _: Throwable => ()
 
   def loadHall(): List[HallEntry] =
     Option(dom.window.localStorage.getItem(HALL_KEY)).toList
@@ -79,7 +106,8 @@ object Main:
       canvas.height = cell * GRID_H
       renderFrame(ctx, canvas)
 
-    hall = loadHall()
+    hall  = loadHall()
+    muted = Option(dom.window.localStorage.getItem("pixelGridMuted")).contains("1")
     resize()
     dom.window.addEventListener("resize", (_: Event) => resize())
     status.textContent = "Checking login…"
@@ -207,6 +235,39 @@ object Main:
     var lastDx = 1
     var lastDy = 0
 
+    val soundBtn = dom.document.getElementById("sound-btn")
+    val pauseBtn = dom.document.getElementById("pause-btn")
+    val speedBtn = dom.document.getElementById("speed-btn")
+
+    def refreshSoloButtons(): Unit =
+      if soundBtn != null then
+        soundBtn.textContent = if muted then "🔇 Muted" else "🔊 Sound"
+      if pauseBtn != null then
+        pauseBtn.textContent = if soloSession != null && soloSession.isPaused then "▶ Resume" else "⏸ Pause"
+      if speedBtn != null then
+        speedBtn.textContent = s"▶ ${if soloSession != null then soloSession.currentSpeed else 1}×"
+
+    refreshSoloButtons()
+
+    if soundBtn != null then
+      soundBtn.addEventListener("click", (_: dom.Event) =>
+        muted = !muted
+        dom.window.localStorage.setItem("pixelGridMuted", if muted then "1" else "0")
+        refreshSoloButtons()
+      )
+    if pauseBtn != null then
+      pauseBtn.addEventListener("click", (_: dom.Event) =>
+        if soloSession != null then
+          soloSession.setPaused(!soloSession.isPaused)
+          refreshSoloButtons()
+      )
+    if speedBtn != null then
+      speedBtn.addEventListener("click", (_: dom.Event) =>
+        if soloSession != null then
+          soloSession.cycleSpeed()
+          refreshSoloButtons()
+      )
+
     def steerTo(gx: Int, gy: Int): Unit =
       players.get(myId).foreach { me =>
         val (dx, dy) = Rules.normalizeDir(gx - me.x, gy - me.y)
@@ -232,6 +293,10 @@ object Main:
         case None if e.key == " " =>
           send(ClientMsg.Dash(lastDx, lastDy))
           e.preventDefault()
+        case None if e.key == "p" || e.key == "P" =>
+          if soloSession != null then
+            soloSession.setPaused(!soloSession.isPaused)
+            refreshSoloButtons()
         case None => ()
     dom.document.addEventListener("keydown", onKey)
 
@@ -270,9 +335,11 @@ object Main:
       gotState = true
       val state      = read[ServerState](raw)
       val now        = dom.window.performance.now()
+      val prevPoints = players.get(myId).map(_.points).getOrElse(-1)
       val newEats    = state.eaten.map(f => EatAnim(f.x, f.y, now))
       val newWanders = state.wandered.map(f => WanderAnim(f.x, f.y, now))
 
+      val prevWave = wave
       players   = state.players
       food      = state.food
       monsters  = state.monsters
@@ -286,6 +353,14 @@ object Main:
         eatAnims    = eatAnims.filter(a => now - a.startMs < ANIM_DUR) ++ newEats
         wanderAnims = wanderAnims.filter(a => now - a.startMs < WANDER_DUR) ++ newWanders
         kickAnims(ctx, canvas)
+
+      if prevPoints >= 0 then
+        if state.players.get(myId).exists(_.points > prevPoints + 1) then beep(920, 45)
+        else if state.players.get(myId).exists(_.points < prevPoints) then
+          hitFlashUntil = now + 350
+          beep(110, 140, "square")
+      if state.wave > prevWave && prevWave > 0 then
+        dom.window.setTimeout(() => beep(760, 90), 90)
 
       updateLeaderboard(state.players)
       updateObjectives(state.objectives)
@@ -334,6 +409,9 @@ object Main:
           .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
         soloSession = new SoloSession(playerName, applyState, storedPrestige)
         soloSession.start()
+        if pauseBtn != null then pauseBtn.asInstanceOf[html.Button].style.display = "inline-block"
+        if speedBtn != null then speedBtn.asInstanceOf[html.Button].style.display = "inline-block"
+        refreshSoloButtons()
 
     if staticSolo then startSolo()
     else
@@ -546,6 +624,27 @@ object Main:
     ctx.fillStyle = "#47477a"
     ctx.fillText(s"wave $wave", 4, h - 4)
     ctx.restore()
+
+    // Hit flash and pause overlay.
+    val nowMs = dom.window.performance.now()
+    if nowMs < hitFlashUntil then
+      ctx.save()
+      ctx.globalAlpha = Math.min(1.0, (hitFlashUntil - nowMs) / 350.0) * 0.28
+      ctx.fillStyle   = "#ff2200"
+      ctx.fillRect(0, 0, w, h)
+      ctx.restore()
+    if soloSession != null && soloSession.isPaused then
+      ctx.save()
+      ctx.fillStyle = "rgba(4,4,12,0.55)"
+      ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = "#ccddff"
+      ctx.font      = s"bold ${Math.max(14, c).toInt}px monospace"
+      ctx.textAlign = "center"
+      ctx.fillText("PAUSED", w / 2, h / 2)
+      ctx.font      = s"${Math.max(9, c / 2).toInt}px monospace"
+      ctx.fillStyle = "#7b8ff5"
+      ctx.fillText("press P to resume", w / 2, h / 2 + Math.max(14, c))
+      ctx.restore()
 
     // Active timed power-ups, listed in the top-left corner.
     players.get(myId).foreach { me =>

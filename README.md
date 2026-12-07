@@ -19,6 +19,8 @@ Players auto-move every second, but you can take the wheel at any time. Your goa
 
 Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over again.
 
+In solo practice the controls row adds **Pause** (or the P key) and a **1×/2×/3×** speed toggle, plus a sound on/off switch. Eating, hits and new waves play short synthesized blips, and hits flash the board red.
+
 - **Yellow pellets** are food. Movement is automatic; the Pathfinder upgrade steers your player toward the nearest pellet.
 - **Monsters** roam the grid, occasionally chasing players. Getting caught costs you **5 points** (2 with Ward), breaks your combo, and knocks you to a free neighbouring cell. Four kinds appear:
   - **Grunts** (red) chase about half the time.
