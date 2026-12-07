@@ -146,6 +146,13 @@ class RulesSuite extends FunSuite:
     assertEquals(Rules.moveSteps(Set("sprint"), Set(Rules.RUSH)), 3)
   }
 
+  test("prestige raises the pellet multiplier") {
+    val base = Rules.pelletValue(2, Set.empty, 1, 0)
+    assertEquals(Rules.prestigeMultiplier(0), 1.0)
+    assertEquals(Rules.pelletValue(2, Set.empty, 1, 0, prestige = 2), Math.round(base * 1.3).toInt)
+    assertEquals(Rules.pelletValue(2, Set.empty, 1, 0, prestige = 10), Math.round(base * 2.5).toInt)
+  }
+
   test("ward reduces monster damage") {
     assertEquals(Rules.monsterDamage(Set.empty), Rules.MONSTER_DAMAGE)
     assertEquals(Rules.monsterDamage(Set("ward")), Rules.WARD_DAMAGE)

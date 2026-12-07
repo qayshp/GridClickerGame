@@ -85,6 +85,30 @@ class GameStateSuite extends FunSuite:
     assertEquals(afterSecond.lastDashTick, first.lastDashTick)
   }
 
+  test("prestige is refused without enough points") {
+    val player = (for
+      gs <- GameState.make(PlayerStore.noop)
+      _  <- gs.connect("c1")
+      _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
+      _  <- gs.handle("c1", ClientMsg.Prestige())
+      ps <- gs.playersSnapshot
+    yield ps("c1")).unsafeRunSync()
+
+    assertEquals(player.prestige, 0)
+    assertEquals(player.points, 0)
+  }
+
+  test("a guest can carry local prestige into a new run") {
+    val player = (for
+      gs <- GameState.make(PlayerStore.noop)
+      _  <- gs.connect("c1")
+      _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", "", prestige = 3))
+      ps <- gs.playersSnapshot
+    yield ps("c1")).unsafeRunSync()
+
+    assertEquals(player.prestige, 3)
+  }
+
   test("buying an unaffordable upgrade leaves points untouched") {
     val player = (for
       gs <- GameState.make(PlayerStore.noop)

@@ -10,7 +10,7 @@ import scala.concurrent.duration.*
  * Serverless practice mode: runs the shared authoritative simulation in the browser,
  * with two bots on the board. Used when no game server is reachable.
  */
-final class SoloSession(playerName: String, onFrame: String => Unit):
+final class SoloSession(playerName: String, onFrame: String => Unit, prestige: Int = 0):
   private val connId = "solo"
   private var game: GameState = null
 
@@ -19,7 +19,7 @@ final class SoloSession(playerName: String, onFrame: String => Unit):
       for
         gs     <- GameState.make(PlayerStore.noop)
         frames <- gs.connect(connId)
-        _      <- gs.handle(connId, ClientMsg.Join(playerName, connId, ""))
+        _      <- gs.handle(connId, ClientMsg.Join(playerName, connId, "", prestige))
         _      <- addBot(gs, "bot-nova", "Nova")
         _      <- addBot(gs, "bot-rex", "Rex")
         _      <- gs.startTickLoop().start

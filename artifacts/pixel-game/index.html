@@ -168,6 +168,22 @@
     }
     #reset-btn:hover { border-color: #ff5555; background: #2a0a0a; }
 
+    #prestige-btn {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      padding: 6px 0;
+      background: #150a20;
+      color: #d99bff;
+      border: 1px solid #4a2266;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    #prestige-btn:hover:not(:disabled) { border-color: #d99bff; background: #221033; }
+    #prestige-btn:disabled { opacity: 0.45; cursor: default; }
+
     /* Leaderboard */
     #leaderboard {
       display: flex;
@@ -278,6 +294,7 @@
   <div id="leaderboard"></div>
   <div id="objectives"></div>
   <button id="reset-btn">⟳ Reset Game</button>
+  <button id="prestige-btn" disabled>✦ Prestige</button>
   <footer>
     Steer with arrows/WASD, click or swipe &nbsp;·&nbsp;
     Space dashes &nbsp;·&nbsp;

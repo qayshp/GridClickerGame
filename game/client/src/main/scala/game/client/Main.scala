@@ -144,6 +144,12 @@ object Main:
     val ocBtn = dom.document.getElementById("upgrade-overclock-btn")
     if ocBtn != null then
       ocBtn.addEventListener("click", (_: dom.Event) => send(ClientMsg.BuyUpgrade("overclock")))
+    val prBtn = dom.document.getElementById("prestige-btn")
+    if prBtn != null then
+      prBtn.addEventListener("click", (_: dom.Event) =>
+        if dom.window.confirm("Prestige now? Your points, upgrades and combo reset, but every pellet is worth 15% more forever.") then
+          send(ClientMsg.Prestige())
+      )
     val rstBtn = dom.document.getElementById("reset-btn")
     if rstBtn != null then
       rstBtn.addEventListener("click", (_: dom.Event) =>
@@ -249,11 +255,19 @@ object Main:
         val mod    = if modifier.nonEmpty then s"  •  ${Rules.modifierShort(modifier)}" else ""
         val fx     = if me.effects.isEmpty then ""
                      else "  •  " + me.effects.toList.sortBy(_._1).map((n, t) => s"${Rules.powerupLabel(n)} ${t}s").mkString(", ")
+        val pres   = if me.prestige > 0 then s"  •  ✦P${me.prestige}" else ""
         status.textContent =
-          if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash$fx  •  Wave $wave$mod"
-          else if userId.isEmpty then s"Guest  •  $pts$combo$fever$manual$dash$fx  •  Wave $wave$mod  •  login to save"
-          else s"$playerName  •  $pts$combo$fever$manual$dash$fx  •  Wave $wave$mod"
+          if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod"
+          else if userId.isEmpty then s"Guest  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod  •  login to save"
+          else s"$playerName  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod"
         updateShopUI(me)
+        updatePrestigeUI(me)
+
+        // Remember prestige locally so solo practice keeps it across reloads.
+        val stored = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
+          .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
+        if me.prestige > stored then
+          dom.window.localStorage.setItem("pixelGridPrestige", me.prestige.toString)
       }
 
       renderFrame(ctx, canvas)
@@ -269,7 +283,9 @@ object Main:
         val shopPanel = dom.document.getElementById("shop-panel")
         if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "grid"
         status.textContent = "Starting solo practice…"
-        soloSession = new SoloSession(playerName, applyState)
+        val storedPrestige = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
+          .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
+        soloSession = new SoloSession(playerName, applyState, storedPrestige)
         soloSession.start()
 
     if staticSolo then startSolo()
@@ -360,6 +376,16 @@ object Main:
       s"""<span class="lb-chip$cls">$dot ${p.name}$you <span class="lb-score">${p.points}</span></span>"""
     }.mkString
     el.innerHTML = s"""<span class="lb-label">Players</span>$chips"""
+
+  def updatePrestigeUI(me: Player): Unit =
+    val el = dom.document.getElementById("prestige-btn")
+    if el == null then return
+    val b    = el.asInstanceOf[html.Button]
+    val can  = me.points >= Rules.PRESTIGE_COST
+    b.innerHTML =
+      if can then s"✦ Prestige now — reset run, +15% pellets forever (Lv ${me.prestige} → ${me.prestige + 1})"
+      else s"✦ Prestige — ${Rules.PRESTIGE_COST - me.points} more pts (Lv ${me.prestige})"
+    b.disabled = !can
 
   def updateObjectives(objs: List[Objective]): Unit =
     val el = dom.document.getElementById("objectives")

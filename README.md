@@ -80,6 +80,10 @@ Eating a pellet has an 8% chance to drop a temporary effect that lasts 20 second
 
 Active effects are listed in the top-left of the board and shown in the HUD.
 
+### Prestige
+
+Once you bank **500 points** you can prestige: the run resets (points, upgrades, combo, Overclock), but every pellet is worth **15% more forever**. Each level stacks, the button shows the next level, and solo practice remembers your level in the browser so it survives a reload.
+
 Upgrades are permanent for the session and stack. Overclock is the endless sink: each level
 costs 50% more than the last, so there is always a next purchase.
 

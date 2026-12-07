@@ -116,8 +116,9 @@ class GameState(
             // Keep Overclock in the existing upgrades string so it survives reconnects
             // without a schema change; it is stripped again on load.
             val persistedUpgrades =
-              if player.overclock > 0 then player.upgrades + s"overclock:${player.overclock}"
-              else player.upgrades
+              player.upgrades ++
+                (if player.overclock > 0 then Set(s"overclock:${player.overclock}") else Set.empty) ++
+                (if player.prestige > 0 then Set(s"prestige:${player.prestige}") else Set.empty)
             store.save(
               save.userId,
               player.x,
@@ -186,7 +187,7 @@ class GameState(
     }
 
   def handle(connId: String, msg: ClientMsg): IO[Unit] = msg match
-    case ClientMsg.Join(name, clientId, userId) =>
+    case ClientMsg.Join(name, clientId, userId, claimedPrestige) =>
       val playerId = if userId.nonEmpty then userId
                      else if clientId.nonEmpty then clientId
                      else connId
@@ -233,8 +234,14 @@ class GameState(
                                      savedOverclock = rawUpgrades.collectFirst {
                                        case u if u.startsWith("overclock:") => u.stripPrefix("overclock:").toIntOption
                                      }.flatten.getOrElse(0)
-                                     su        = rawUpgrades.filterNot(_.startsWith("overclock:"))
-                                     p         = Player(playerId, sx, sy, color, safeName, online = true, points = sp, upgrades = su, combo = 0, lastEatTick = -1000, lastHitTick = -1000, overclock = savedOverclock)
+                                     savedPrestige = rawUpgrades.collectFirst {
+                                       case u if u.startsWith("prestige:") => u.stripPrefix("prestige:").toIntOption
+                                     }.flatten.getOrElse(0)
+                                     // Guests report their local prestige; logged-in players
+                                     // always load the value stored for their account.
+                                     prestige  = Math.max(savedPrestige, if userId.isEmpty then Math.max(0, claimedPrestige) else 0)
+                                     su        = rawUpgrades.filterNot(u => u.startsWith("overclock:") || u.startsWith("prestige:"))
+                                     p         = Player(playerId, sx, sy, color, safeName, online = true, points = sp, upgrades = su, combo = 0, lastEatTick = -1000, lastHitTick = -1000, overclock = savedOverclock, prestige = prestige)
                                      _        <- playersRef.update(_.updated(playerId, p))
                                    yield ()
                         yield true
@@ -254,6 +261,9 @@ class GameState(
 
     case ClientMsg.Dash(dx, dy) =>
       dash(connId, dx, dy)
+
+    case ClientMsg.Prestige() =>
+      prestige(connId)
 
     case ClientMsg.BuyUpgrade(upgradeId) =>
       for
@@ -344,6 +354,33 @@ class GameState(
              statsRef.update(s => s.copy(dashes = s.dashes + 1)) *>
                awardObjectives *> broadcastCurrent()
            } else IO.unit
+    yield ()
+
+  /// Prestige: trade the whole run for a permanent pellet multiplier.
+  private def prestige(connId: String): IO[Unit] =
+    for
+      conns <- connPlayersRef.get
+      changed <- conns.get(connId) match
+                   case None => IO.pure(false)
+                   case Some(connection) =>
+                     playersRef.modify { players =>
+                       players.get(connection.playerId) match
+                         case Some(p) if p.online && p.points >= PRESTIGE_COST =>
+                           (players.updated(
+                              connection.playerId,
+                              p.copy(
+                                points = 0,
+                                upgrades = Set.empty,
+                                overclock = 0,
+                                combo = 0,
+                                effects = Map.empty,
+                                lastEatTick = -1000,
+                                prestige = p.prestige + 1
+                              )
+                            ), true)
+                         case _ => (players, false)
+                     }
+      _ <- if changed then broadcastCurrent() else IO.unit
     yield ()
 
   private def movePlayer(playerId: String, dx: Int, dy: Int, tick: Int): IO[Unit] =

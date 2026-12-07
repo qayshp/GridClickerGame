@@ -122,6 +122,12 @@ object Rules:
   /** Repeatable endgame sink: each level adds +1 point per pellet and costs 50% more. */
   val OVERCLOCK_BASE_COST = 60
 
+  /** Prestige wipes the run for a permanent pellet multiplier. */
+  val PRESTIGE_COST  = 500
+  val PRESTIGE_BONUS = 0.15
+
+  def prestigeMultiplier(level: Int): Double = 1.0 + PRESTIGE_BONUS * Math.max(0, level)
+
   def overclockCost(level: Int): Int =
     (OVERCLOCK_BASE_COST * Math.pow(1.5, level)).toInt
 
@@ -181,7 +187,8 @@ object Rules:
     upgrades: Set[String],
     combo: Int,
     overclock: Int,
-    effects: Set[String] = Set.empty
+    effects: Set[String] = Set.empty,
+    prestige: Int = 0
   ): Int =
     val base   = BASE_FOOD_POINTS + Math.min(wave - 1, MAX_WAVE_FOOD_BONUS)
     val bounty = if upgrades.contains("bounty") then base * 2 else base
@@ -190,7 +197,8 @@ object Rules:
     val value      = feast + comboBonus + overclock
     val gold       = if modifierFor(wave) == GOLD_RUSH then value * 2 else value
     val frenzy     = if effects.contains(FRENZY) then gold * 2 else gold
-    if isFever(combo) then frenzy * 2 else frenzy
+    val total = if isFever(combo) then frenzy * 2 else frenzy
+    Math.round(total * prestigeMultiplier(prestige)).toInt
 
   def isFever(combo: Int): Boolean = combo >= FEVER_COMBO
 

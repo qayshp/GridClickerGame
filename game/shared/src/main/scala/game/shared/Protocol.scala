@@ -20,17 +20,19 @@ case class Player(
   steerTick: Int = -1000,
   lastDashTick: Int = -1000,
   effects: Map[String, Int] = Map.empty,
-  lastPortalTick: Int = -1000
+  lastPortalTick: Int = -1000,
+  prestige: Int = 0
 ) derives ReadWriter
 
 sealed trait ClientMsg derives ReadWriter
 object ClientMsg:
-  case class Join(name: String, clientId: String, userId: String) extends ClientMsg derives ReadWriter
+  case class Join(name: String, clientId: String, userId: String, prestige: Int = 0) extends ClientMsg derives ReadWriter
   case class Heartbeat() extends ClientMsg derives ReadWriter
   case class BuyUpgrade(upgradeId: String) extends ClientMsg derives ReadWriter
   case class Reset() extends ClientMsg derives ReadWriter
   case class Dir(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
   case class Dash(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
+  case class Prestige() extends ClientMsg derives ReadWriter
 
 case class Objective(
   id: String,
