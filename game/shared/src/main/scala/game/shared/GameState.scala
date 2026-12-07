@@ -563,7 +563,11 @@ class GameState(
                   if dist > 0 && dist <= 3 then
                     val rx = mon.x - p.x; val ry = mon.y - p.y
                     val (pdx, pdy) = if Math.abs(rx) >= Math.abs(ry) then (rx.sign, 0) else (0, ry.sign)
-                    mon.copy(x = (mon.x + pdx).max(0).min(GRID_W - 1), y = (mon.y + pdy).max(0).min(GRID_H - 1))
+                    val pushed = mon.copy(
+                      x = (mon.x + pdx).max(0).min(GRID_W - 1),
+                      y = (mon.y + pdy).max(0).min(GRID_H - 1)
+                    )
+                    if Rules.isWall(pushed.x, pushed.y) then mon else pushed
                   else mon
                 }
               }

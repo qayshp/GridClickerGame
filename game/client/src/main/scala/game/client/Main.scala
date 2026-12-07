@@ -43,6 +43,11 @@ object Main:
   var muted: Boolean = false
   var audioCtx: js.Dynamic = null
   var hitFlashUntil: Double = 0.0
+  var renderCtx: CanvasRenderingContext2D = null
+  var renderCanvas: Canvas = null
+
+  def redraw(): Unit =
+    if renderCtx != null && renderCanvas != null then renderFrame(renderCtx, renderCanvas)
 
   /** Tiny synthesized blips; failures are silent so audio never breaks play. */
   def beep(freq: Double, ms: Int, kind: String = "sine"): Unit =
@@ -88,7 +93,7 @@ object Main:
 
   def computeCell(): Int =
     val availW = dom.window.innerWidth.toInt - 4
-    val availH = (dom.window.innerHeight * 0.82).toInt
+    val availH = (dom.window.innerHeight * 0.60).toInt
     val c = Math.min(availW / GRID_W, availH / GRID_H)
     Math.max(MIN_CELL, Math.min(MAX_CELL, c))
 
@@ -101,6 +106,8 @@ object Main:
     val status = dom.document.getElementById("status")
 
     def resize(): Unit =
+      renderCtx    = ctx
+      renderCanvas = canvas
       cell = computeCell()
       canvas.width  = cell * GRID_W
       canvas.height = cell * GRID_H
@@ -260,6 +267,7 @@ object Main:
         if soloSession != null then
           soloSession.setPaused(!soloSession.isPaused)
           refreshSoloButtons()
+          redraw()
       )
     if speedBtn != null then
       speedBtn.addEventListener("click", (_: dom.Event) =>
@@ -297,6 +305,7 @@ object Main:
           if soloSession != null then
             soloSession.setPaused(!soloSession.isPaused)
             refreshSoloButtons()
+            redraw()
         case None => ()
     dom.document.addEventListener("keydown", onKey)
 

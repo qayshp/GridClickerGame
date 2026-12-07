@@ -69,7 +69,7 @@ final class SoloSession(playerName: String, onFrame: String => Unit, prestige: I
   private def botLoop(gs: GameState, id: String): IO[Nothing] =
     (IO.sleep(3.seconds) *> gs.playersSnapshot.flatMap { ps =>
       ps.get(id) match
-        case Some(p) if p.online =>
+        case Some(p) if p.online && !paused =>
           val wants = List("pathfinder", "sprint", "bounty", "ward", "aura", "feast", "blink", "sprint2", "ward2", "magnet2")
           wants.find(u => !p.upgrades.contains(u) && p.points >= Rules.UPGRADE_COSTS(u)) match
             case Some(u) => gs.handle(id, ClientMsg.BuyUpgrade(u))

@@ -181,6 +181,18 @@ pnpm --filter @workspace/pixel-game build
 The production build runs the optimized Scala.js linker before Vite, so it is
 self-contained on a fresh checkout.
 
+### Tests
+
+The shared rules and engine have a munit suite (`game/shared/src/test`). Run it with:
+
+```bash
+cd game && sbt sharedJVM/test
+```
+
+GitHub Actions runs `sharedJVM/test` and compiles the client and server on every
+push and pull request (`.github/workflows/ci.yml`). Each gameplay change ships
+with rule-level tests, and the CI job is the gate for the branch.
+
 Run `pnpm build` from the repository root to validate TypeScript, build both
 services, link the Scala.js client, and compile the Scala server. On a 4 GB
 machine, stop the game server first: the Scala.js linker and a running JVM
