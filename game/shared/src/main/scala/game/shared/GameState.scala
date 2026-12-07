@@ -643,7 +643,9 @@ class GameState(
       food   <- foodRef.get
       ms     <- monstersRef.get
       target  = monsterTarget(wave)
-      fresh   = if ms.size >= target then ms
+      // A swarm wave adds three monsters; later waves trim back to their target.
+      fresh   = if ms.size > target then ms.take(target)
+                else if ms.size >= target then ms
                 else
                   val occupied = ps.values.map(p => (p.x, p.y)).toSet ++ ms.map(m => (m.x, m.y)).toSet ++ food
                   val free = for
@@ -750,6 +752,42 @@ class GameState(
 
   /** Snapshot of the current players, used by the solo-mode bot loop. */
   def playersSnapshot: IO[Map[String, Player]] = playersRef.get
+
+  // Debug hooks used only by the browser solo build's ?debugTick/?debugPoints/?debugAt
+  // parameters, so a deployed page can be inspected at later waves without waiting.
+  def debugFastForward(ticks: Int): IO[Unit] =
+    (1 to ticks).toList.foldLeft(IO.unit)((acc, _) => acc *> tick())
+
+  def debugPlace(connId: String, x: Int, y: Int): IO[Unit] =
+    for
+      conns <- connPlayersRef.get
+      _ <- conns.get(connId) match
+             case Some(connection) =>
+               playersRef.update { ps =>
+                 ps.get(connection.playerId) match
+                   case Some(p) => ps.updated(
+                     connection.playerId,
+                     p.copy(x = x.max(0).min(GRID_W - 1), y = y.max(0).min(GRID_H - 1))
+                   )
+                   case None => ps
+               }
+             case None => IO.unit
+      _ <- broadcastCurrent()
+    yield ()
+
+  def debugGrant(connId: String, points: Int): IO[Unit] =
+    for
+      conns <- connPlayersRef.get
+      _ <- conns.get(connId) match
+             case Some(connection) =>
+               playersRef.update { ps =>
+                 ps.get(connection.playerId) match
+                   case Some(p) => ps.updated(connection.playerId, p.copy(points = p.points + points))
+                   case None    => ps
+               }
+             case None => IO.unit
+      _ <- broadcastCurrent()
+    yield ()
 
   /** Pay out any objective that just completed (each pays once per run). */
   private def awardObjectives: IO[Unit] =

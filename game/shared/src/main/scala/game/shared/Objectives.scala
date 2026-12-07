@@ -20,11 +20,11 @@ case class ObjectiveSpec(
 
 object Objectives:
   val all: Vector[ObjectiveSpec] = Vector(
-    ObjectiveSpec("pellets20", "Eat 20 pellets",  20, 10, _.pellets),
-    ObjectiveSpec("combo6",    "Reach a 6 combo", 6,  15, _.maxCombo),
+    ObjectiveSpec("pellets20", "Team eats 20 pellets",  20, 10, _.pellets),
+    ObjectiveSpec("combo6",    "Team reaches a 6 combo", 6,  15, _.maxCombo),
     ObjectiveSpec("wave5",     "Survive to wave 5", 5, 20, _.wave),
-    ObjectiveSpec("shop4",     "Buy 4 upgrades",  4,  15, _.upgradesBought),
-    ObjectiveSpec("dash10",    "Dash 10 times",   10, 10, _.dashes)
+    ObjectiveSpec("shop4",     "Team buys 4 upgrades",  4,  15, _.upgradesBought),
+    ObjectiveSpec("dash10",    "Team dashes 10 times",   10, 10, _.dashes)
   )
 
   def forStats(stats: RunStats): List[Objective] =

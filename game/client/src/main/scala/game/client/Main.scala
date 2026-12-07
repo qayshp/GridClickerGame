@@ -59,6 +59,8 @@ object Main:
                      else js.Dynamic.global.selectDynamic("webkitAudioContext")
         audioCtx = js.Dynamic.newInstance(ctor)()
       val ctx  = audioCtx
+      // Browsers create the context suspended until the first user gesture.
+      if ctx.state.asInstanceOf[String] == "suspended" then ctx.resume()
       val osc  = ctx.createOscillator()
       val gain = ctx.createGain()
       osc.`type` = kind
@@ -401,6 +403,7 @@ object Main:
           dom.window.localStorage.setItem("pixelGridPrestige", me.prestige.toString)
       }
 
+      dom.window.asInstanceOf[js.Dynamic].updateDynamic("__pixelGridState")(raw)
       renderFrame(ctx, canvas)
 
     var soloStarted = false
@@ -416,7 +419,16 @@ object Main:
         status.textContent = "Starting solo practice…"
         val storedPrestige = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
           .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
-        soloSession = new SoloSession(playerName, applyState, storedPrestige)
+        // Debug-only hooks for inspecting later waves from a static build:
+        // ?debugTick=662&debugPoints=600&debugAt=4,4
+        val debugTick   = Option(params.get("debugTick")).flatMap(_.toIntOption).getOrElse(0)
+        val debugPoints = Option(params.get("debugPoints")).flatMap(_.toIntOption).getOrElse(0)
+        val debugAt     = Option(params.get("debugAt")).flatMap { raw =>
+          raw.split(",").toList match
+            case x :: y :: Nil => for a <- x.toIntOption; b <- y.toIntOption yield (a, b)
+            case _             => None
+        }
+        soloSession = new SoloSession(playerName, applyState, storedPrestige, debugTick, debugPoints, debugAt)
         soloSession.start()
         if pauseBtn != null then pauseBtn.asInstanceOf[html.Button].style.display = "inline-block"
         if speedBtn != null then speedBtn.asInstanceOf[html.Button].style.display = "inline-block"

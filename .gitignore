@@ -19,3 +19,6 @@ game/project/project/
 game/**/.bsp/
 *.class
 *.jar
+
+# Local browser-test screenshots
+artifacts/pixel-grid-test/

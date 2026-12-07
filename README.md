@@ -19,6 +19,8 @@ Players auto-move every second, but you can take the wheel at any time. Your goa
 
 Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over again.
 
+For inspecting a static build at a later state, solo practice accepts `?debugTick=662`, `?debugPoints=600` and `?debugAt=4,4`; the latest frame is exposed as `window.__pixelGridState` (JSON). These hooks only run in the local solo simulation.
+
 In solo practice the controls row adds **Pause** (or the P key) and a **1×/2×/3×** speed toggle, plus a sound on/off switch. Eating, hits and new waves play short synthesized blips, and hits flash the board red.
 
 - **Yellow pellets** are food. Movement is automatic; the Pathfinder upgrade steers your player toward the nearest pellet.

@@ -5,12 +5,20 @@ import cats.effect.std.Queue
 import cats.effect.unsafe.implicits.global
 import game.shared.*
 import scala.concurrent.duration.*
+import scala.scalajs.js
 
 /**
  * Serverless practice mode: runs the shared authoritative simulation in the browser,
  * with two bots on the board. Used when no game server is reachable.
  */
-final class SoloSession(playerName: String, onFrame: String => Unit, prestige: Int = 0):
+final class SoloSession(
+  playerName: String,
+  onFrame: String => Unit,
+  prestige: Int = 0,
+  debugTick: Int = 0,
+  debugPoints: Int = 0,
+  debugAt: Option[(Int, Int)] = None
+):
   private val connId = "solo"
   private var game: GameState = null
   private var paused = false
@@ -25,10 +33,10 @@ final class SoloSession(playerName: String, onFrame: String => Unit, prestige: I
 
   /** Solo-only tick loop so practice can be paused and sped up. */
   private def tickLoop(gs: GameState): IO[Nothing] =
-    (for
-      _ <- IO.sleep((1000 / speed).millis)
-      _ <- if paused then IO.unit else gs.tick()
-    yield ()).foreverM
+    IO.defer {
+      IO.sleep((1000 / speed).millis) *>
+        (if paused then IO.unit else gs.tick())
+    }.foreverM
 
   def start(): Unit =
     val boot =
@@ -36,6 +44,11 @@ final class SoloSession(playerName: String, onFrame: String => Unit, prestige: I
         gs     <- GameState.make(PlayerStore.noop)
         frames <- gs.connect(connId)
         _      <- gs.handle(connId, ClientMsg.Join(playerName, connId, "", prestige))
+        _      <- if debugTick > 0 then gs.debugFastForward(debugTick) else IO.unit
+        _      <- debugAt match
+                    case Some((x, y)) => gs.debugPlace(connId, x, y)
+                    case None         => IO.unit
+        _      <- if debugPoints > 0 then gs.debugGrant(connId, debugPoints) else IO.unit
         _      <- addBot(gs, "bot-nova", "Nova")
         _      <- addBot(gs, "bot-rex", "Rex")
         _      <- tickLoop(gs).start
@@ -61,8 +74,11 @@ final class SoloSession(playerName: String, onFrame: String => Unit, prestige: I
 
   private def pump(frames: Queue[IO, Option[String]]): IO[Unit] =
     frames.take.flatMap {
-      case Some(json) => IO(onFrame(json)) *> pump(frames)
-      case None       => IO.unit
+      case Some(json) =>
+        IO(onFrame(json))
+          .handleErrorWith(e => IO(js.Dynamic.global.console.error("Solo frame failed:", e.toString)))
+          .flatMap(_ => pump(frames))
+      case None => IO.unit
     }
 
   /** Bots buy the cheap upgrades whenever they can afford them, so the board keeps progressing. */
