@@ -40,5 +40,6 @@ case class ServerState(
   wandered: List[FoodPos],
   monsters: List[Monster],
   tick: Int,
-  wave: Int = 1
+  wave: Int = 1,
+  modifier: String = ""
 ) derives ReadWriter

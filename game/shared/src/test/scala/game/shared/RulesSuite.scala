@@ -22,9 +22,9 @@ class RulesSuite extends FunSuite:
     assertEquals(Rules.pelletValue(1, Set("bounty"), 1, 0), base * 2)
     assertEquals(Rules.pelletValue(1, Set.empty, 3, 0), base + 4)
     assertEquals(Rules.pelletValue(1, Set.empty, 1, 2), base + 2)
-    assertEquals(Rules.pelletValue(3, Set.empty, 1, 0), base + 2)
+    assertEquals(Rules.pelletValue(2, Set.empty, 1, 0), base + 1)
     assertEquals(
-      Rules.pelletValue(99, Set.empty, 1, 0),
+      Rules.pelletValue(98, Set.empty, 1, 0),
       Rules.BASE_FOOD_POINTS + Rules.MAX_WAVE_FOOD_BONUS
     )
   }
@@ -36,6 +36,25 @@ class RulesSuite extends FunSuite:
     assertEquals(Rules.isFever(Rules.FEVER_COMBO), true)
     assertEquals(fever, (Rules.BASE_FOOD_POINTS + Rules.MAX_COMBO_STEPS * 2) * 2)
     assert(fever > steady)
+  }
+
+  test("every third wave carries a cycling modifier") {
+    assertEquals(Rules.modifierFor(1), "")
+    assertEquals(Rules.modifierFor(2), "")
+    assertEquals(Rules.modifierFor(3), Rules.GOLD_RUSH)
+    assertEquals(Rules.modifierFor(6), Rules.SWARM)
+    assertEquals(Rules.modifierFor(9), Rules.DROUGHT)
+    assertEquals(Rules.modifierFor(12), Rules.FOG)
+    assertEquals(Rules.modifierFor(15), Rules.GOLD_RUSH)
+  }
+
+  test("gold rush doubles pellets and swarm waves add monsters") {
+    val normal = Rules.pelletValue(2, Set.empty, 1, 0)
+    val gold   = Rules.pelletValue(3, Set.empty, 1, 0)
+    assertEquals(normal, Rules.BASE_FOOD_POINTS + 1)
+    assertEquals(gold, (Rules.BASE_FOOD_POINTS + 2) * 2)
+    assertEquals(Rules.monsterTarget(6), Rules.targetMonsters(6) + 3)
+    assertEquals(Rules.monsterTarget(3), Rules.targetMonsters(3))
   }
 
   test("targetMonsters grows to the cap") {

@@ -75,7 +75,8 @@ class GameState(
       eaten    <- eatenRef.get
       wandered <- wanderRef.get
       monsters <- monstersRef.get
-      ticks    <- tickCountRef.get
+            ticks    <- tickCountRef.get
+      wave      = waveAt(ticks)
       json      = write(ServerState(
                     ps,
                     food.map(p => FoodPos(p._1, p._2)).toList,
@@ -83,7 +84,8 @@ class GameState(
                     wandered.map(p => FoodPos(p._1, p._2)),
                     monsters,
                     ticks,
-                    waveAt(ticks)
+                    wave,
+                    modifierFor(wave)
                   ))
       conns <- connsRef.get
       _     <- conns.values.toList.parTraverse_(_.tryOffer(Some(json)).void)
@@ -355,18 +357,23 @@ class GameState(
                   case _ => (players, None)
               }
       _ <- move.traverse_ { case (nx, ny, ateFood) =>
-             if ateFood then eatenRef.update(_ :+ (nx, ny)) *> eatFood(food, nx, ny)
+             if ateFood then eatenRef.update(_ :+ (nx, ny)) *> eatFood(food, nx, ny, tick)
              else IO.unit
            }
     yield ()
 
-  private def eatFood(food: Set[(Int, Int)], nx: Int, ny: Int): IO[Unit] =
+  private def eatFood(food: Set[(Int, Int)], nx: Int, ny: Int, tick: Int): IO[Unit] =
     for
       ps2       <- playersRef.get
       newFood    = food - ((nx, ny))
-      respawned  = spawnOne(ps2, newFood)
+      // Drought: the board stops refilling once it drops to half its normal food.
+      dry        = modifierFor(waveAt(tick)) == DROUGHT && newFood.size >= DROUGHT_FOOD
+      respawned  = if dry then None else spawnOne(ps2, newFood)
       _         <- foodRef.set(respawned.fold(newFood)(newFood + _))
     yield ()
+
+  private def trimFood(keep: Int): IO[Unit] =
+    foodRef.update(f => if f.size <= keep then f else Random.shuffle(f.toVector).take(keep).toSet)
 
   private def wanderOneFood(): IO[Unit] =
     for
@@ -409,7 +416,7 @@ class GameState(
                                                (players.updated(p.id, updated), true)
                                              case _ => (players, false)
                                          }
-                              _ <- (if awarded then eatenRef.update(_ :+ pos) *> eatFood(cur, pos._1, pos._2) else IO.unit)
+                              _ <- (if awarded then eatenRef.update(_ :+ pos) *> eatFood(cur, pos._1, pos._2, tick) else IO.unit)
                             yield ()
                  yield ()
                }
@@ -521,7 +528,7 @@ class GameState(
       ps     <- playersRef.get
       food   <- foodRef.get
       ms     <- monstersRef.get
-      target  = targetMonsters(wave)
+      target  = monsterTarget(wave)
       fresh   = if ms.size >= target then ms
                 else
                   val occupied = ps.values.map(p => (p.x, p.y)).toSet ++ ms.map(m => (m.x, m.y)).toSet ++ food
@@ -539,7 +546,10 @@ class GameState(
       currentTick <- tickCountRef.updateAndGet(_ + 1)
       _    <- eatenRef.set(Nil)
       _    <- wanderRef.set(Nil)
-      _    <- if currentTick % TICKS_PER_WAVE == 0 then spawnWave(waveAt(currentTick)) else IO.unit
+      _    <- if currentTick % TICKS_PER_WAVE == 0 then {
+                spawnWave(waveAt(currentTick)) *>
+                  (if modifierFor(waveAt(currentTick)) == DROUGHT then trimFood(DROUGHT_FOOD) else IO.unit)
+              } else IO.unit
       ps   <- playersRef.get
       food <- foodRef.get   // snapshot for pathfinder direction
       _    <- ps.values.toList.filter(_.online).traverse_ { p =>

@@ -24,6 +24,7 @@ object Main:
   var monsters: List[Monster]       = Nil
   var tickCount: Int                = 0
   var wave: Int                     = 1
+  var modifier: String              = ""
   var lastWave: Int                 = 0
   var waveBannerStart: Double       = 0.0
   var eatAnims: List[EatAnim]       = Nil
@@ -219,6 +220,7 @@ object Main:
       monsters  = state.monsters
       tickCount = state.tick
       wave      = state.wave
+      modifier  = state.modifier
       if lastWave > 0 && state.wave > lastWave then waveBannerStart = now
       if state.wave > lastWave then lastWave = state.wave
 
@@ -234,10 +236,11 @@ object Main:
         val fever  = if Rules.isFever(me.combo) then "  •  FEVER ×2" else ""
         val manual = if Rules.isSteering(me, tickCount) then "  •  manual" else ""
         val dash   = if Rules.dashReady(me, tickCount) then "  •  ⚡ dash" else ""
+        val mod    = if modifier.nonEmpty then s"  •  ${Rules.modifierShort(modifier)}" else ""
         status.textContent =
-          if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash  •  Wave $wave"
-          else if userId.isEmpty then s"Guest  •  $pts$combo$fever$manual$dash  •  Wave $wave  •  login to save"
-          else s"$playerName  •  $pts$combo$fever$manual$dash  •  Wave $wave"
+          if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash  •  Wave $wave$mod"
+          else if userId.isEmpty then s"Guest  •  $pts$combo$fever$manual$dash  •  Wave $wave$mod  •  login to save"
+          else s"$playerName  •  $pts$combo$fever$manual$dash  •  Wave $wave$mod"
         updateShopUI(me)
       }
 
@@ -390,6 +393,26 @@ object Main:
     for a <- wanderAnims do drawWanderAnim(ctx, a, c, now)
     for a <- eatAnims do drawEatAnim(ctx, a, c, now)
 
+    // Fog modifier: only a square around the current player stays visible.
+    if modifier == Rules.FOG then
+      players.get(myId).foreach { me =>
+        val r  = 5
+        val x0 = Math.max(0, me.x - r) * c
+        val y0 = Math.max(0, me.y - r) * c
+        val x1 = Math.min(GRID_W, me.x + r + 1) * c
+        val y1 = Math.min(GRID_H, me.y + r + 1) * c
+        ctx.save()
+        ctx.fillStyle = "rgba(4,4,10,0.94)"
+        ctx.fillRect(0, 0, w, y0)
+        ctx.fillRect(0, y1, w, h - y1)
+        ctx.fillRect(0, y0, x0, y1 - y0)
+        ctx.fillRect(x1, y0, w - x1, y1 - y0)
+        ctx.strokeStyle = "#26304a"
+        ctx.lineWidth = 1
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
+        ctx.restore()
+      }
+
     // Tick counter — bottom-right corner of canvas
     ctx.save()
     ctx.font      = s"${Math.max(7, c / 4)}px monospace"
@@ -422,6 +445,10 @@ object Main:
       ctx.fillStyle = "#ffe84d"
       ctx.shadowColor = "#ffe84d"; ctx.shadowBlur = 18
       ctx.fillText(s"WAVE $wave", w / 2, h / 3)
+      if modifier.nonEmpty then
+        ctx.font      = s"bold ${Math.max(10, c * 0.7).toInt}px monospace"
+        ctx.fillStyle = "#ffaa44"
+        ctx.fillText(Rules.modifierShort(modifier), w / 2, h / 3 + Math.max(14, c * 1.2))
       ctx.restore()
 
   def drawMonster(ctx: CanvasRenderingContext2D, m: Monster, c: Int): Unit =

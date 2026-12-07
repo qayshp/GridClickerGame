@@ -39,6 +39,15 @@ object Rules:
   /** Ticks between dashes (one tick per second). */
   val DASH_COOLDOWN = 8
 
+  /** Every third wave carries a twist, cycling through these four. */
+  val GOLD_RUSH = "gold"
+  val SWARM     = "swarm"
+  val DROUGHT   = "drought"
+  val FOG       = "fog"
+
+  /** During a drought the board only keeps half its usual pellets. */
+  val DROUGHT_FOOD = FOOD_COUNT / 2
+
   val UPGRADE_COSTS: Map[String, Int] = Map(
     "pathfinder" -> 5,
     "sprint"     -> 15,
@@ -63,6 +72,32 @@ object Rules:
   def targetMonsters(wave: Int): Int =
     Math.min(MAX_MONSTERS, MONSTER_COUNT + (wave - 1))
 
+  def modifierFor(wave: Int): String =
+    if wave % 3 != 0 then ""
+    else (wave / 3) % 4 match
+      case 1 => GOLD_RUSH
+      case 2 => SWARM
+      case 3 => DROUGHT
+      case _ => FOG
+
+  def modifierShort(modifier: String): String = modifier match
+    case `GOLD_RUSH` => "GOLD RUSH"
+    case `SWARM`     => "SWARM"
+    case `DROUGHT`   => "DROUGHT"
+    case `FOG`       => "FOG"
+    case _           => ""
+
+  def modifierLabel(modifier: String): String = modifier match
+    case `GOLD_RUSH` => "Gold rush — pellets ×2"
+    case `SWARM`     => "Swarm — extra monsters"
+    case `DROUGHT`   => "Drought — half the pellets"
+    case `FOG`       => "Fog — limited visibility"
+    case _           => ""
+
+  /** Monsters the board should hold, including the swarm bonus. */
+  def monsterTarget(wave: Int): Int =
+    targetMonsters(wave) + (if modifierFor(wave) == SWARM then 3 else 0)
+
   /** How many points one pellet is worth for a player right now. */
   def pelletValue(wave: Int, upgrades: Set[String], combo: Int, overclock: Int): Int =
     val base   = BASE_FOOD_POINTS + Math.min(wave - 1, MAX_WAVE_FOOD_BONUS)
@@ -70,7 +105,8 @@ object Rules:
     val feast  = if upgrades.contains("feast") then (bounty * 3 + 1) / 2 else bounty
     val comboBonus = Math.min(Math.max(combo - 1, 0), MAX_COMBO_STEPS) * 2
     val value      = feast + comboBonus + overclock
-    if isFever(combo) then value * 2 else value
+    val rush       = if modifierFor(wave) == GOLD_RUSH then value * 2 else value
+    if isFever(combo) then rush * 2 else rush
 
   def isFever(combo: Int): Boolean = combo >= FEVER_COMBO
 
