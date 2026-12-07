@@ -345,12 +345,15 @@ class GameState(
                       val moved =
                         if ateFood then
                           val streak = nextCombo(player.combo, player.lastEatTick, tick)
+                          val effect = Rules.rollPowerup(Random.nextDouble())
+                          val effects = effect.fold(player.effects)(e => player.effects.updated(e, POWERUP_TICKS))
                           player.copy(
                             x = nx,
                             y = ny,
-                            points = player.points + 1 + pelletValue(waveAt(tick), player.upgrades, streak, player.overclock),
+                            points = player.points + 1 + pelletValue(waveAt(tick), player.upgrades, streak, player.overclock, effects.keySet),
                             combo = streak,
-                            lastEatTick = tick
+                            lastEatTick = tick,
+                            effects = effects
                           )
                         else player.copy(x = nx, y = ny, points = player.points + 1)
                       (players.updated(playerId, moved), Some((nx, ny, ateFood)))
@@ -408,10 +411,13 @@ class GameState(
                                            players.get(p.id) match
                                              case Some(current) if current.online =>
                                                val streak = nextCombo(current.combo, current.lastEatTick, tick)
+                                               val effect = Rules.rollPowerup(Random.nextDouble())
+                                               val effects = effect.fold(current.effects)(e => current.effects.updated(e, POWERUP_TICKS))
                                                val updated = current.copy(
-                                                 points = current.points + pelletValue(waveAt(tick), current.upgrades, streak, current.overclock),
+                                                 points = current.points + pelletValue(waveAt(tick), current.upgrades, streak, current.overclock, effects.keySet),
                                                  combo = streak,
-                                                 lastEatTick = tick
+                                                 lastEatTick = tick,
+                                                 effects = effects
                                                )
                                                (players.updated(p.id, updated), true)
                                              case _ => (players, false)
@@ -515,8 +521,8 @@ class GameState(
                            players.updated(
                              p.id,
                              current.copy(
-                               points = (current.points - monsterDamage(current.upgrades, kind)).max(0),
-                               combo = 0,
+                               points = (current.points - (if p.effects.contains(SHIELD) then 0 else monsterDamage(current.upgrades, kind))).max(0),
+                               combo = if p.effects.contains(SHIELD) then current.combo else 0,
                                x = nx,
                                y = ny,
                                lastHitTick = tick
@@ -551,6 +557,13 @@ class GameState(
   def tick(): IO[Unit] =
     for
       currentTick <- tickCountRef.updateAndGet(_ + 1)
+      _    <- playersRef.update { ps =>
+                ps.map { case (id, p) =>
+                  id -> p.copy(effects = p.effects.flatMap { case (name, left) =>
+                    if left > 1 then Some(name -> (left - 1)) else None
+                  })
+                }
+              }
       _    <- eatenRef.set(Nil)
       _    <- wanderRef.set(Nil)
       _    <- if currentTick % TICKS_PER_WAVE == 0 then {
@@ -564,7 +577,7 @@ class GameState(
                   if Rules.isSteering(p, currentTick) then (p.steerDx, p.steerDy)
                   else if p.upgrades.contains("pathfinder") then dirTowardFood(p, food, DIRS)
                   else DIRS(Random.nextInt(DIRS.size))
-                val steps = if p.upgrades.contains("sprint") then 2 else 1
+                val steps = Rules.moveSteps(p.upgrades, p.effects.keySet)
                 List.fill(steps)(()).traverse_(_ => movePlayer(p.id, dx, dy, currentTick))
               }
       ps2  <- playersRef.get   // re-read after moves for accurate positions
@@ -596,6 +609,7 @@ class GameState(
                  upgrades   = Set.empty,
                  combo      = 0,
                  overclock  = 0,
+                 effects    = Map.empty,
                  lastEatTick = -1000,
                  lastHitTick = -1000,
                  steerDx = 0,

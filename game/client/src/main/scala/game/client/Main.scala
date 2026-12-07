@@ -237,10 +237,12 @@ object Main:
         val manual = if Rules.isSteering(me, tickCount) then "  •  manual" else ""
         val dash   = if Rules.dashReady(me, tickCount) then "  •  ⚡ dash" else ""
         val mod    = if modifier.nonEmpty then s"  •  ${Rules.modifierShort(modifier)}" else ""
+        val fx     = if me.effects.isEmpty then ""
+                     else "  •  " + me.effects.toList.sortBy(_._1).map((n, t) => s"${Rules.powerupLabel(n)} ${t}s").mkString(", ")
         status.textContent =
-          if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash  •  Wave $wave$mod"
-          else if userId.isEmpty then s"Guest  •  $pts$combo$fever$manual$dash  •  Wave $wave$mod  •  login to save"
-          else s"$playerName  •  $pts$combo$fever$manual$dash  •  Wave $wave$mod"
+          if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash$fx  •  Wave $wave$mod"
+          else if userId.isEmpty then s"Guest  •  $pts$combo$fever$manual$dash$fx  •  Wave $wave$mod  •  login to save"
+          else s"$playerName  •  $pts$combo$fever$manual$dash$fx  •  Wave $wave$mod"
         updateShopUI(me)
       }
 
@@ -423,6 +425,27 @@ object Main:
     ctx.fillStyle = "#47477a"
     ctx.fillText(s"wave $wave", 4, h - 4)
     ctx.restore()
+
+    // Active timed power-ups, listed in the top-left corner.
+    players.get(myId).foreach { me =>
+      if me.effects.nonEmpty then
+        ctx.save()
+        ctx.font      = s"bold ${Math.max(8, c / 3)}px monospace"
+        ctx.textAlign = "left"
+        var ey        = Math.max(12, c / 2)
+        me.effects.toList.sortBy(_._1).foreach { case (name, ticks) =>
+          val col = name match
+            case Rules.RUSH   => "#ffaa33"
+            case Rules.SHIELD => "#66ddff"
+            case Rules.FRENZY => "#ff66cc"
+            case _            => "#ffffff"
+          ctx.fillStyle   = col
+          ctx.shadowColor = col; ctx.shadowBlur = 8
+          ctx.fillText(s"${Rules.powerupLabel(name)} ${ticks}s", 6, ey)
+          ey += Math.max(11, c / 2)
+        }
+        ctx.restore()
+    }
 
     // Fever banner while the current player's streak is hot
     players.get(myId).filter(p => p.online && Rules.isFever(p.combo)).foreach { p =>
@@ -607,6 +630,19 @@ object Main:
       ctx.strokeStyle = "#88ff88"
       ctx.lineWidth   = 2
       ctx.strokeRect(px - 1, py - 1, c + 2, c + 2)
+      ctx.globalAlpha = 1.0
+
+    // Power-up auras
+    if p.online && p.effects.contains(Rules.SHIELD) then
+      ctx.globalAlpha = 0.45
+      ctx.strokeStyle = "#66ddff"
+      ctx.lineWidth   = 2
+      ctx.strokeRect(px + 0.5, py + 0.5, c - 1, c - 1)
+      ctx.globalAlpha = 1.0
+    if p.online && (p.effects.contains(Rules.RUSH) || p.effects.contains(Rules.FRENZY)) then
+      ctx.globalAlpha = 0.30
+      ctx.fillStyle   = if p.effects.contains(Rules.FRENZY) then "#ff66cc" else "#ffaa33"
+      ctx.fillRect(px + c / 4, py + c / 4, c / 2, c / 2)
       ctx.globalAlpha = 1.0
 
     // Ward ring — pale steel inset showing damage reduction

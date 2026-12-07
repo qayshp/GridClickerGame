@@ -109,6 +109,20 @@ class RulesSuite extends FunSuite:
     assertEquals(Rules.monsterDamage(Set("ward"), Rules.BRUTE), Rules.WARD_DAMAGE * 2)
   }
 
+  test("power-up rolls are rare and map to a known effect") {
+    assertEquals(Rules.rollPowerup(0.5), None)
+    assert(Rules.rollPowerup(0.01).exists(Rules.POWERUPS.contains))
+    assert(Rules.rollPowerup(0.07).exists(Rules.POWERUPS.contains))
+  }
+
+  test("frenzy doubles pellets and rush adds a step") {
+    val normal = Rules.pelletValue(2, Set.empty, 1, 0)
+    assertEquals(Rules.pelletValue(2, Set.empty, 1, 0, Set(Rules.FRENZY)), normal * 2)
+    assertEquals(Rules.moveSteps(Set.empty, Set.empty), 1)
+    assertEquals(Rules.moveSteps(Set.empty, Set(Rules.RUSH)), 2)
+    assertEquals(Rules.moveSteps(Set("sprint"), Set(Rules.RUSH)), 3)
+  }
+
   test("ward reduces monster damage") {
     assertEquals(Rules.monsterDamage(Set.empty), Rules.MONSTER_DAMAGE)
     assertEquals(Rules.monsterDamage(Set("ward")), Rules.WARD_DAMAGE)

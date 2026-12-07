@@ -71,6 +71,27 @@ object Rules:
 
   def monsterSteps(kind: String): Int = if kind == DRIFTER then 2 else 1
 
+  /** Timed power-ups that occasionally drop from a pellet. */
+  val RUSH   = "rush"
+  val SHIELD = "shield"
+  val FRENZY = "frenzy"
+
+  val POWERUP_CHANCE = 0.08
+  val POWERUP_TICKS  = 20
+  val POWERUPS       = Vector(RUSH, SHIELD, FRENZY)
+
+  def rollPowerup(roll: Double): Option[String] =
+    if roll < POWERUP_CHANCE then Some(POWERUPS((roll * 10_000).toInt % POWERUPS.size)) else None
+
+  def powerupLabel(name: String): String = name match
+    case `RUSH`   => "Rush"
+    case `SHIELD` => "Shield"
+    case `FRENZY` => "Frenzy"
+    case _        => name
+
+  def moveSteps(upgrades: Set[String], effects: Set[String]): Int =
+    (if upgrades.contains("sprint") then 2 else 1) + (if effects.contains(RUSH) then 1 else 0)
+
   def monsterName(kind: String): String = kind match
     case `STALKER` => "Stalker"
     case `DRIFTER` => "Drifter"
@@ -128,14 +149,21 @@ object Rules:
     targetMonsters(wave) + (if modifierFor(wave) == SWARM then 3 else 0)
 
   /** How many points one pellet is worth for a player right now. */
-  def pelletValue(wave: Int, upgrades: Set[String], combo: Int, overclock: Int): Int =
+  def pelletValue(
+    wave: Int,
+    upgrades: Set[String],
+    combo: Int,
+    overclock: Int,
+    effects: Set[String] = Set.empty
+  ): Int =
     val base   = BASE_FOOD_POINTS + Math.min(wave - 1, MAX_WAVE_FOOD_BONUS)
     val bounty = if upgrades.contains("bounty") then base * 2 else base
     val feast  = if upgrades.contains("feast") then (bounty * 3 + 1) / 2 else bounty
     val comboBonus = Math.min(Math.max(combo - 1, 0), MAX_COMBO_STEPS) * 2
     val value      = feast + comboBonus + overclock
-    val rush       = if modifierFor(wave) == GOLD_RUSH then value * 2 else value
-    if isFever(combo) then rush * 2 else rush
+    val gold       = if modifierFor(wave) == GOLD_RUSH then value * 2 else value
+    val frenzy     = if effects.contains(FRENZY) then gold * 2 else gold
+    if isFever(combo) then frenzy * 2 else frenzy
 
   def isFever(combo: Int): Boolean = combo >= FEVER_COMBO
 

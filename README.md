@@ -48,6 +48,18 @@ Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over ag
 | Blink ◈ | 60 pts | Teleports you to a safe cell instead of taking monster damage |
 | Overclock ⟳ | 60 pts, +50% per level | Repeatable: +1 point per pellet at every level |
 
+### Timed power-ups
+
+Eating a pellet has an 8% chance to drop a temporary effect that lasts 20 seconds:
+
+| Power-up | Effect |
+|---|---|
+| Rush | +1 extra step per tick |
+| Shield | Absorbs the next monster hits without losing points or combo |
+| Frenzy | Every pellet is worth double while it lasts |
+
+Active effects are listed in the top-left of the board and shown in the HUD.
+
 Upgrades are permanent for the session and stack. Overclock is the endless sink: each level
 costs 50% more than the last, so there is always a next purchase.
 
