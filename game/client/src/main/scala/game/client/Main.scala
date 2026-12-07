@@ -150,6 +150,13 @@ object Main:
         if dom.window.confirm("Prestige now? Your points, upgrades and combo reset, but every pellet is worth 15% more forever.") then
           send(ClientMsg.Prestige())
       )
+    val giftBtn = dom.document.getElementById("gift-btn")
+    if giftBtn != null then
+      giftBtn.addEventListener("click", (_: dom.Event) =>
+        players.values.filter(p => p.online && p.id != myId).toList.sortBy(_.points).headOption.foreach { target =>
+          send(ClientMsg.Gift(target.id))
+        }
+      )
     val rstBtn = dom.document.getElementById("reset-btn")
     if rstBtn != null then
       rstBtn.addEventListener("click", (_: dom.Event) =>
@@ -262,6 +269,7 @@ object Main:
           else s"$playerName  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod"
         updateShopUI(me)
         updatePrestigeUI(me)
+        updateGiftUI(me)
 
         // Remember prestige locally so solo practice keeps it across reloads.
         val stored = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
@@ -376,6 +384,18 @@ object Main:
       s"""<span class="lb-chip$cls">$dot ${p.name}$you <span class="lb-score">${p.points}</span></span>"""
     }.mkString
     el.innerHTML = s"""<span class="lb-label">Players</span>$chips"""
+
+  def updateGiftUI(me: Player): Unit =
+    val el = dom.document.getElementById("gift-btn")
+    if el == null then return
+    val b = el.asInstanceOf[html.Button]
+    players.values.filter(p => p.online && p.id != myId).toList.sortBy(_.points).headOption match
+      case Some(target) =>
+        b.textContent = s"🎁 Gift 5 → ${target.name} (+${Rules.GIFT_VALUE})"
+        b.disabled = me.points < Rules.GIFT_COST
+      case None =>
+        b.textContent = "🎁 Gift — no one to gift"
+        b.disabled = true
 
   def updatePrestigeUI(me: Player): Unit =
     val el = dom.document.getElementById("prestige-btn")

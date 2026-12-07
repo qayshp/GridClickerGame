@@ -128,6 +128,20 @@ object Rules:
 
   def prestigeMultiplier(level: Int): Double = 1.0 + PRESTIGE_BONUS * Math.max(0, level)
 
+  /** Co-op support: gifting points and standing by a teammate softens hits. */
+  val GIFT_COST     = 5
+  val GIFT_VALUE    = 8
+  val GIFT_COOLDOWN = 10
+  val GUARD_RADIUS  = 1
+  val GUARD_REWARD  = 2
+
+  def guardDamage(damage: Int): Int = Math.max(1, (damage + 1) / 2)
+
+  /** True when `ally` is close enough to shield `victim`. */
+  def canGuard(victim: Player, ally: Player): Boolean =
+    victim.id != ally.id && ally.online &&
+      Math.abs(ally.x - victim.x) + Math.abs(ally.y - victim.y) <= GUARD_RADIUS
+
   def overclockCost(level: Int): Int =
     (OVERCLOCK_BASE_COST * Math.pow(1.5, level)).toInt
 

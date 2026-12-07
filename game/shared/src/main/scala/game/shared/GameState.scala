@@ -265,6 +265,9 @@ class GameState(
     case ClientMsg.Prestige() =>
       prestige(connId)
 
+    case ClientMsg.Gift(targetId) =>
+      gift(connId, targetId)
+
     case ClientMsg.BuyUpgrade(upgradeId) =>
       for
         connPlayers <- connPlayersRef.get
@@ -378,6 +381,27 @@ class GameState(
                                 prestige = p.prestige + 1
                               )
                             ), true)
+                         case _ => (players, false)
+                     }
+      _ <- if changed then broadcastCurrent() else IO.unit
+    yield ()
+
+  /// Gift 5 points to another online player, who receives 8.
+  private def gift(connId: String, targetId: String): IO[Unit] =
+    for
+      conns <- connPlayersRef.get
+      tick  <- tickCountRef.get
+      changed <- conns.get(connId) match
+                   case None => IO.pure(false)
+                   case Some(connection) =>
+                     playersRef.modify { players =>
+                       (players.get(connection.playerId), players.get(targetId)) match
+                         case (Some(from), Some(to))
+                             if from.online && to.online && from.id != to.id &&
+                               from.points >= GIFT_COST && tick - from.lastGiftTick >= GIFT_COOLDOWN =>
+                           (players
+                              .updated(from.id, from.copy(points = from.points - GIFT_COST, lastGiftTick = tick))
+                              .updated(to.id, to.copy(points = to.points + GIFT_VALUE)), true)
                          case _ => (players, false)
                      }
       _ <- if changed then broadcastCurrent() else IO.unit
@@ -574,6 +598,8 @@ class GameState(
                      playersRef.update { players =>
                        players.get(p.id) match
                          case Some(current) if current.online =>
+                           val helpers = players.values.filter(q => Rules.canGuard(current, q)).map(_.id).toSet
+                           val guarded = helpers.nonEmpty
                            val blocked = players.values.filter(_.id != p.id).map(q => (q.x, q.y)).toSet ++ mPos ++ food
                            val neighbours = Random.shuffle(List(
                              (current.x + 1, current.y), (current.x - 1, current.y),
@@ -585,16 +611,22 @@ class GameState(
                            }
                            val fallback  = spawnOne(players - p.id, mPos ++ food)
                            val (nx, ny)  = neighbours.headOption.orElse(fallback).getOrElse((current.x, current.y))
-                           players.updated(
+                           val raw   = monsterDamage(current.upgrades, kind)
+                           val taken = if p.effects.contains(SHIELD) then 0 else if guarded then guardDamage(raw) else raw
+                           val after = players.updated(
                              p.id,
                              current.copy(
-                               points = (current.points - (if p.effects.contains(SHIELD) then 0 else monsterDamage(current.upgrades, kind))).max(0),
-                               combo = if p.effects.contains(SHIELD) then current.combo else 0,
+                               points = (current.points - taken).max(0),
+                               combo = if p.effects.contains(SHIELD) || guarded then current.combo else 0,
                                x = nx,
                                y = ny,
                                lastHitTick = tick
                              )
                            )
+                           // A nearby teammate absorbs part of the hit and earns a small reward.
+                           if guarded then after.map { case (id, q) =>
+                             if helpers.contains(id) then id -> q.copy(points = q.points + GUARD_REWARD) else id -> q
+                           } else after
                          case _ => players
                      }
                  }
@@ -684,6 +716,7 @@ class GameState(
                  steerTick = -1000,
                  lastDashTick = -1000,
                  lastPortalTick = -1000,
+                 lastGiftTick = -1000,
                  x = nx,
                  y = ny
                )

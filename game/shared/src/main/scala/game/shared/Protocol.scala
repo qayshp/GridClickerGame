@@ -21,7 +21,8 @@ case class Player(
   lastDashTick: Int = -1000,
   effects: Map[String, Int] = Map.empty,
   lastPortalTick: Int = -1000,
-  prestige: Int = 0
+  prestige: Int = 0,
+  lastGiftTick: Int = -1000
 ) derives ReadWriter
 
 sealed trait ClientMsg derives ReadWriter
@@ -33,6 +34,7 @@ object ClientMsg:
   case class Dir(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
   case class Dash(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
   case class Prestige() extends ClientMsg derives ReadWriter
+  case class Gift(targetId: String) extends ClientMsg derives ReadWriter
 
 case class Objective(
   id: String,

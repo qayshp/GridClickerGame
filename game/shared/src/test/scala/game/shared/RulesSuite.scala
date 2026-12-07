@@ -153,6 +153,22 @@ class RulesSuite extends FunSuite:
     assertEquals(Rules.pelletValue(2, Set.empty, 1, 0, prestige = 10), Math.round(base * 2.5).toInt)
   }
 
+  test("a nearby teammate halves incoming damage") {
+    val victim = Player("a", 4, 4, "#fff", "A", true, 0, Set.empty)
+    val ally   = Player("b", 4, 5, "#fff", "B", true, 0, Set.empty)
+    val far    = Player("c", 9, 9, "#fff", "C", true, 0, Set.empty)
+    assert(Rules.canGuard(victim, ally))
+    assert(!Rules.canGuard(victim, far))
+    assert(!Rules.canGuard(victim, victim))
+    assertEquals(Rules.guardDamage(5), 3)
+    assertEquals(Rules.guardDamage(2), 1)
+  }
+
+  test("gifting costs less than it gives") {
+    assert(Rules.GIFT_VALUE > Rules.GIFT_COST)
+    assert(Rules.GIFT_COOLDOWN > 0)
+  }
+
   test("ward reduces monster damage") {
     assertEquals(Rules.monsterDamage(Set.empty), Rules.MONSTER_DAMAGE)
     assertEquals(Rules.monsterDamage(Set("ward")), Rules.WARD_DAMAGE)
