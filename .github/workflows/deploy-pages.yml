@@ -1,0 +1,63 @@
+name: Deploy to GitHub Pages
+
+# Freebuff Sites has no CLI, deploy token or headless publish mode: its address
+# is published from a Freebuff chat. This workflow publishes the same static
+# solo build to GitHub Pages straight from main, so a push deploys the game
+# without a Freebuff session.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; a queued run must not be cancelled half-way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+
+      - uses: sbt/setup-sbt@v1
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the static solo bundle
+        # A project page is served under /<repo>/, so the bundle must be built
+        # with that base path. With a custom domain, set BASE_PATH=/ instead.
+        run: BASE_PATH="/${{ github.event.repository.name }}/" bash deploy/sites/prepare.sh
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: artifacts/pixel-game/dist/public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
