@@ -224,13 +224,15 @@ No server or database is required.
 
 ### Deployment
 
-- **Static solo build (GitHub Pages, from Actions):** every push to `main`
-  runs `.github/workflows/deploy-pages.yml`, which builds the client with
+- **Static solo build (GitHub Pages, from Actions):** after CI passes on
+  `main`, `.github/workflows/deploy-pages.yml` builds the tested commit with
   `deploy/sites/prepare.sh` (it strips the source map Sites rejects) at
   `BASE_PATH=/GridClickerGame/` and publishes
   `artifacts/pixel-game/dist/public` to
-  https://qayshp.github.io/GridClickerGame/. No repository secrets are needed.
-  With a custom domain, build with `BASE_PATH=/` instead.
+  https://qayshp.github.io/GridClickerGame/. It only publishes when the tested
+  commit is still the tip of `main`, so a failing or superseded build never
+  reaches the site. No repository secrets are needed. With a custom domain,
+  build with `BASE_PATH=/` instead.
 - **Freebuff Sites copy:** https://pixel-grid-3q91gr.freebuff.site (preview:
   https://pixel-grid-3q91gr-preview.freebuff.site) serves the same bundle with
   the worker in `deploy/sites/`. Freebuff Sites has no CLI, API token or

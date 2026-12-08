@@ -1,13 +1,13 @@
 name: Deploy to GitHub Pages
 
-# Freebuff Sites has no CLI, deploy token or headless publish mode: its address
-# is published from a Freebuff chat. This workflow publishes the same static
-# solo build to GitHub Pages straight from main, so a push deploys the game
-# without a Freebuff session.
+# Publish the game only after CI passes, so a failing test can never replace the
+# live build. GitHub runs this workflow when the CI workflow finishes on main;
+# the job then deploys the exact commit CI tested, unless main has moved on.
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,45 +21,70 @@ concurrency:
 
 jobs:
   deploy:
-    # A manual run can target any branch; only main may publish the site.
-    if: github.ref == 'refs/heads/main'
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Confirm CI tested the current tip of main
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip="$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)"
+          tested="${{ github.event.workflow_run.head_sha }}"
+          if [ "$tip" = "$tested" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping deploy: main is at $tip after CI tested $tested."
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.tip.outputs.deploy == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - uses: pnpm/action-setup@v4
+        if: steps.tip.outputs.deploy == 'true'
 
       - uses: actions/setup-node@v4
+        if: steps.tip.outputs.deploy == 'true'
         with:
           node-version: "22"
           cache: pnpm
 
       - uses: actions/setup-java@v4
+        if: steps.tip.outputs.deploy == 'true'
         with:
           distribution: temurin
           java-version: "21"
           cache: sbt
 
       - uses: sbt/setup-sbt@v1
+        if: steps.tip.outputs.deploy == 'true'
 
       - name: Install workspace dependencies
+        if: steps.tip.outputs.deploy == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Build the static solo bundle
+        if: steps.tip.outputs.deploy == 'true'
         # A project page is served under /<repo>/, so the bundle must be built
         # with that base path. With a custom domain, set BASE_PATH=/ instead.
         run: BASE_PATH="/${{ github.event.repository.name }}/" bash deploy/sites/prepare.sh
 
       - uses: actions/configure-pages@v5
+        if: steps.tip.outputs.deploy == 'true'
 
       - uses: actions/upload-pages-artifact@v3
+        if: steps.tip.outputs.deploy == 'true'
         with:
           path: artifacts/pixel-game/dist/public
 
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.tip.outputs.deploy == 'true'
         uses: actions/deploy-pages@v4
