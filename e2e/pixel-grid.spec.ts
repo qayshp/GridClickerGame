@@ -155,6 +155,9 @@ test("a refresh offers the autosaved run and restores it", async ({ page }) => {
   const prompt = page.locator("#resume-prompt");
   await expect(prompt).toBeVisible();
   await expect(page.locator("#resume-text")).toContainText(`${beforePlayer.points} pts`);
+  // A static host has no auth endpoint and the prompt's run has not started.
+  await expect(page.locator("#login-btn")).toBeHidden();
+  await expect(page.locator("#reset-btn")).toBeHidden();
   await shot(page, "resume-prompt");
 
   await page.click("#resume-run-btn");
@@ -170,6 +173,7 @@ test("a refresh offers the autosaved run and restores it", async ({ page }) => {
   expect(afterPlayer.points).toBeGreaterThanOrEqual(beforePlayer.points! - 5);
   expect(Object.keys(after.players)).toHaveLength(3);
   await expect(prompt).toBeHidden();
+  await expect(page.locator("#reset-btn")).toBeVisible();
   await shot(page, "resumed");
 });
 

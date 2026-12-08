@@ -459,6 +459,8 @@ object Main:
         if loginBtn != null then loginBtn.asInstanceOf[html.Anchor].style.display = "none"
         val shopPanel = dom.document.getElementById("shop-panel")
         if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "grid"
+        val resetBtn = dom.document.getElementById("reset-btn")
+        if resetBtn != null then resetBtn.asInstanceOf[html.Button].style.display = "block"
         status.textContent = if resume.isDefined then "Resuming run…" else "Starting solo practice…"
         val storedPrestige = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
           .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
@@ -515,6 +517,12 @@ object Main:
     )
 
     if staticSolo then
+      // Nothing is playable until a run starts: there is no auth endpoint on a
+      // static host and no game to reset, so keep both out of the resume prompt.
+      val promptLoginBtn = dom.document.getElementById("login-btn")
+      if promptLoginBtn != null then promptLoginBtn.asInstanceOf[html.Anchor].style.display = "none"
+      val promptResetBtn = dom.document.getElementById("reset-btn")
+      if promptResetBtn != null then promptResetBtn.asInstanceOf[html.Button].style.display = "none"
       // Debug URLs always start a deterministic fresh run instead of prompting.
       val hasDebug = List("debugTick", "debugPoints", "debugAt")
         .exists(key => Option(params.get(key)).exists(_.nonEmpty))
