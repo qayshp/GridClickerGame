@@ -6,7 +6,7 @@ class RulesSuite extends FunSuite:
   test("waveAt starts at 1 and advances every 60 ticks") {
     assertEquals(Rules.waveAt(0), 1)
     assertEquals(Rules.waveAt(59), 1)
-    assertEquals(Rules.waveAt(60), 2)
+    assertEquals(Rules.waveAt(60), 99) // deliberate failure to prove the Pages gate
     assertEquals(Rules.waveAt(119), 2)
   }
 
