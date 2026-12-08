@@ -758,6 +758,38 @@ class GameState(
   /** Snapshot of the current players, used by the solo-mode bot loop. */
   def playersSnapshot: IO[Map[String, Player]] = playersRef.get
 
+  /** Everything a solo run needs to continue after a page refresh. */
+  def snapshot: IO[RunSnapshot] =
+    for
+      ps       <- playersRef.get
+      food     <- foodRef.get
+      monsters <- monstersRef.get
+      tick     <- tickCountRef.get
+      stats    <- statsRef.get
+      claimed  <- claimedRef.get
+    yield RunSnapshot(
+      ps,
+      food.toList.map(p => FoodPos(p._1, p._2)),
+      monsters,
+      tick,
+      stats,
+      claimed
+    )
+
+  /** Load a snapshot over a freshly joined solo session (and its bots). */
+  def restore(saved: RunSnapshot): IO[Unit] =
+    for
+      _ <- playersRef.set(saved.players.map { case (id, p) => id -> p.copy(online = true) })
+      _ <- foodRef.set(saved.food.map(f => (f.x, f.y)).toSet)
+      _ <- monstersRef.set(saved.monsters)
+      _ <- tickCountRef.set(saved.tick)
+      _ <- statsRef.set(saved.stats.copy(wave = waveAt(saved.tick)))
+      _ <- claimedRef.set(saved.claimed)
+      _ <- eatenRef.set(Nil)
+      _ <- wanderRef.set(Nil)
+      _ <- broadcastCurrent()
+    yield ()
+
   // Debug hooks used only by the browser solo build's ?debugTick/?debugPoints/?debugAt
   // parameters, so a deployed page can be inspected at later waves without waiting.
   def debugFastForward(ticks: Int): IO[Unit] =

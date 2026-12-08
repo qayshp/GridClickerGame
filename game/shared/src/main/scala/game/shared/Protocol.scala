@@ -59,3 +59,14 @@ case class ServerState(
   modifier: String = "",
   objectives: List[Objective] = Nil
 ) derives ReadWriter
+
+/** Complete solo run saved in the browser, including objective payouts already claimed. */
+case class RunSnapshot(
+  players: Map[String, Player],
+  food: List[FoodPos],
+  monsters: List[Monster],
+  tick: Int,
+  stats: RunStats,
+  claimed: Set[String],
+  version: Int = 1
+) derives ReadWriter

@@ -4,6 +4,7 @@ import cats.effect.IO
 import cats.effect.std.Queue
 import cats.effect.unsafe.implicits.global
 import game.shared.*
+import upickle.default.write
 import scala.concurrent.duration.*
 import scala.scalajs.js
 
@@ -17,7 +18,9 @@ final class SoloSession(
   prestige: Int = 0,
   debugTick: Int = 0,
   debugPoints: Int = 0,
-  debugAt: Option[(Int, Int)] = None
+  debugAt: Option[(Int, Int)] = None,
+  resume: Option[RunSnapshot] = None,
+  onSave: String => Unit = _ => ()
 ):
   private val connId = "solo"
   private var game: GameState = null
@@ -31,11 +34,22 @@ final class SoloSession(
     speed = if speed >= 3 then 1 else speed + 1
     speed
 
+  /** Persist the whole run so a refresh can offer to resume it. */
+  private def save(gs: GameState): IO[Unit] =
+    gs.snapshot.flatMap { snapshot =>
+      IO(onSave(write(snapshot)))
+        .handleErrorWith(e => IO(js.Dynamic.global.console.warn("Autosave failed:", e.toString)))
+    }
+
+  def saveNow(): Unit =
+    val gs = game
+    if gs != null then save(gs).unsafeRunAndForget()
+
   /** Solo-only tick loop so practice can be paused and sped up. */
   private def tickLoop(gs: GameState): IO[Nothing] =
     IO.defer {
       IO.sleep((1000 / speed).millis) *>
-        IO.defer(if paused then IO.unit else gs.tick())
+        IO.defer(if paused then IO.unit else gs.tick() *> save(gs))
     }.foreverM
 
   def start(): Unit =
@@ -44,11 +58,13 @@ final class SoloSession(
         gs     <- GameState.make(PlayerStore.noop)
         frames <- gs.connect(connId)
         _      <- gs.handle(connId, ClientMsg.Join(playerName, connId, "", prestige))
-        _      <- if debugTick > 0 then gs.debugFastForward(debugTick) else IO.unit
-        _      <- debugAt match
-                    case Some((x, y)) => gs.debugPlace(connId, x, y)
-                    case None         => IO.unit
-        _      <- if debugPoints > 0 then gs.debugGrant(connId, debugPoints) else IO.unit
+        _      <- resume.fold(
+                    (if debugTick > 0 then gs.debugFastForward(debugTick) else IO.unit) *>
+                      (debugAt match
+                        case Some((x, y)) => gs.debugPlace(connId, x, y)
+                        case None         => IO.unit) *>
+                      (if debugPoints > 0 then gs.debugGrant(connId, debugPoints) else IO.unit)
+                  )(gs.restore)
         _      <- addBot(gs, "bot-nova", "Nova")
         _      <- addBot(gs, "bot-rex", "Rex")
         _      <- tickLoop(gs).start
@@ -61,13 +77,13 @@ final class SoloSession(
         IO {
           game = gs
           pump(frames).unsafeRunAndForget()
-        }
+        } *> save(gs)
       }
       .unsafeRunAndForget()
 
   def send(msg: ClientMsg): Unit =
     val gs = game
-    if gs != null then gs.handle(connId, msg).unsafeRunAndForget()
+    if gs != null then gs.handle(connId, msg).flatMap(_ => save(gs)).unsafeRunAndForget()
 
   private def addBot(gs: GameState, id: String, name: String): IO[Unit] =
     gs.connect(id) *> gs.handle(id, ClientMsg.Join(name, id, "")).void

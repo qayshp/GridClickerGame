@@ -198,8 +198,8 @@ browser smoke suite against that bundle on every push and pull request
 and the CI job is the gate for the branch.
 
 The browser suite drives the real solo build at phone (390×844) and desktop
-(1280×900) sizes: solo start, steering, dash, shop, prestige, fog, portals and
-pause. It writes screenshots to `artifacts/pixel-grid-test/e2e`, which CI
+(1280×900) sizes: solo start, steering, keyboard and touch dash cooldowns, shop,
+prestige, autosave/resume, fog, portals and pause. It writes screenshots to `artifacts/pixel-grid-test/e2e`, which CI
 uploads as the `pixel-grid-smoke` artifact. Run it locally with:
 
 ```bash
@@ -218,17 +218,25 @@ together can exceed available memory.
 If `/ws` is unreachable — for example on a static host — the client starts a
 local solo match instead. It boots the same shared `GameState` used by the JVM
 server, adds two bots (Nova and Rex), and drives the existing canvas and shop.
+The solo loop autosaves the run to local storage on every tick and command, so
+a refresh offers to resume the same wave, score, upgrades and objectives.
 No server or database is required.
 
 ### Deployment
 
-- **Static solo build (live):** run `deploy/sites/prepare.sh` (builds the
-  client and strips the source map Sites rejects), then deploy
-  `artifacts/pixel-game/dist/public` with the worker in `deploy/sites/` to
-  Freebuff Sites. The live site is
-  https://pixel-grid-3q91gr.freebuff.site (preview:
-  https://pixel-grid-3q91gr-preview.freebuff.site). Freebuff Sites only runs
-  static assets and Workers, so this URL plays solo practice.
+- **Static solo build (GitHub Pages, from Actions):** every push to `main`
+  runs `.github/workflows/deploy-pages.yml`, which builds the client with
+  `deploy/sites/prepare.sh` (it strips the source map Sites rejects) at
+  `BASE_PATH=/GridClickerGame/` and publishes
+  `artifacts/pixel-game/dist/public` to
+  https://qayshp.github.io/GridClickerGame/. No repository secrets are needed.
+  With a custom domain, build with `BASE_PATH=/` instead.
+- **Freebuff Sites copy:** https://pixel-grid-3q91gr.freebuff.site (preview:
+  https://pixel-grid-3q91gr-preview.freebuff.site) serves the same bundle with
+  the worker in `deploy/sites/`. Freebuff Sites has no CLI, API token or
+  headless publish mode, so GitHub Actions cannot update it: run
+  `deploy/sites/prepare.sh` and republish from a Freebuff chat (or its Publish
+  button). Both hosts serve static assets only, so they play solo practice.
 - **Connecting the static page to a separate game server:** append
   `?ws=wss://your-host/ws` to the static URL. Without it the client uses the
   page's own origin and falls back to solo practice when the socket fails.
@@ -242,7 +250,7 @@ No server or database is required.
 
 | What | Cost |
 |---|---|
-| Static solo site (Freebuff Sites) | **$0** |
+| Static solo site (GitHub Pages or Freebuff Sites) | **$0** |
 | Guest multiplayer, Fly.io 256 MB | ≈ **$2.19/month** (within the $5 free usage allowance) |
 | Guest multiplayer, Fly.io 512 MB | ≈ **$3.69/month** |
 | Render | Free tier sleeps; ≈ **$7/month** always-on |

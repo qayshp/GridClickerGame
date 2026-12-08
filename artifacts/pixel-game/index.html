@@ -79,11 +79,36 @@
 
     #controls {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
       margin-top: 6px;
       justify-content: center;
       flex-shrink: 0;
     }
+
+    /* Resume prompt shown when a locally autosaved run exists */
+    #resume-prompt {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      width: 100%;
+      margin-bottom: 8px;
+      padding: 8px 10px;
+      background: #141007;
+      border: 1px solid #554411;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+    #resume-text {
+      font-size: clamp(10px, 2.4vw, 12px);
+      color: #ffd166;
+      text-align: center;
+    }
+    #resume-actions { display: flex; gap: 6px; }
+    #resume-run-btn { color: #ffe84d; border-color: #665500; }
+    #resume-run-btn:hover { border-color: #ffe84d; color: #fff3a0; }
     .ctrl-btn {
       font-family: 'Courier New', monospace;
       font-size: 11px;
@@ -95,6 +120,9 @@
       cursor: pointer;
     }
     .ctrl-btn:hover { border-color: #5555aa; color: #ddddff; }
+    .ctrl-btn:disabled { opacity: 0.55; cursor: default; }
+    #dash-btn { color: #ffe84d; border-color: #554411; }
+    #dash-btn:not(:disabled) { color: #fff3a0; border-color: #b39b00; }
 
     /* Shop panel */
     #shop-panel {
@@ -313,11 +341,19 @@
       <button id="logout-btn" onclick="location.href='/api/logout'">Log out</button>
     </div>
   </header>
+  <div id="resume-prompt">
+    <span id="resume-text">Resume your last run?</span>
+    <span id="resume-actions">
+      <button id="resume-run-btn" class="ctrl-btn">Resume</button>
+      <button id="discard-run-btn" class="ctrl-btn">Start fresh</button>
+    </span>
+  </div>
   <div id="canvas-wrap">
     <canvas id="gameCanvas"></canvas>
   </div>
   <div id="controls">
     <button id="sound-btn" class="ctrl-btn">🔊 Sound</button>
+    <button id="dash-btn" class="ctrl-btn" style="display:none" disabled>⚡ Dash</button>
     <button id="pause-btn" class="ctrl-btn" style="display:none">⏸ Pause</button>
     <button id="speed-btn" class="ctrl-btn" style="display:none">▶ 1×</button>
   </div>
@@ -344,7 +380,7 @@
   <button id="gift-btn" disabled>🎁 Gift 5</button>
   <footer>
     Steer with arrows/WASD, click or swipe &nbsp;·&nbsp;
-    Space dashes &nbsp;·&nbsp;
+    Space or Dash dashes &nbsp;·&nbsp;
     Chain pellets for combo bonuses &nbsp;·&nbsp;
     Built with <span>Scala + Scala.js</span>
   </footer>

@@ -13,6 +13,7 @@ case class HallEntry(name: String, points: Int, wave: Int) derives ReadWriter
 
 object Main:
   val HALL_KEY    = "pixelGridHall"
+  val RUN_KEY     = "pixelGridRun"
   val GRID_W      = 30
   val GRID_H      = 20
   val MAX_CELL    = 28
@@ -92,6 +93,11 @@ object Main:
 
   def saveHall(): Unit =
     dom.window.localStorage.setItem(HALL_KEY, hall.map(e => s"${e.name},${e.points},${e.wave}").mkString("\n"))
+
+  def loadSavedRun(): Option[RunSnapshot] =
+    Option(dom.window.localStorage.getItem(RUN_KEY))
+      .flatMap(raw => scala.util.Try(read[RunSnapshot](raw)).toOption)
+      .filter(s => s.version == 1 && s.players.contains("solo") && s.food.nonEmpty)
 
   def computeCell(): Int =
     val availW = dom.window.innerWidth.toInt - 4
@@ -245,8 +251,17 @@ object Main:
     var lastDy = 0
 
     val soundBtn = dom.document.getElementById("sound-btn")
+    val dashBtn  = dom.document.getElementById("dash-btn")
     val pauseBtn = dom.document.getElementById("pause-btn")
     val speedBtn = dom.document.getElementById("speed-btn")
+    val resumePrompt = dom.document.getElementById("resume-prompt")
+    val resumeText   = dom.document.getElementById("resume-text")
+    val resumeRunBtn = dom.document.getElementById("resume-run-btn")
+    val discardRunBtn = dom.document.getElementById("discard-run-btn")
+    val maxTouchPoints = dom.window.navigator.asInstanceOf[js.Dynamic].maxTouchPoints
+    val touchCapable =
+      (!js.isUndefined(maxTouchPoints) && maxTouchPoints.asInstanceOf[Double] > 0) ||
+        dom.window.matchMedia("(pointer: coarse)").matches
 
     def refreshSoloButtons(): Unit =
       if soundBtn != null then
@@ -256,7 +271,25 @@ object Main:
       if speedBtn != null then
         speedBtn.textContent = s"▶ ${if soloSession != null then soloSession.currentSpeed else 1}×"
 
+    /** Touch-only dash control: disabled while the shared cooldown is counting down. */
+    def refreshDashButton(): Unit =
+      if dashBtn != null then
+        val btn = dashBtn.asInstanceOf[html.Button]
+        if !touchCapable then btn.style.display = "none"
+        else
+          btn.style.display = "inline-block"
+          players.get(myId) match
+            case Some(me) =>
+              val ready = Rules.dashReady(me, tickCount)
+              val left  = Math.max(0, Rules.DASH_COOLDOWN - (tickCount - me.lastDashTick))
+              btn.textContent = if ready then "⚡ Dash" else s"⚡ Dash ${left}s"
+              btn.disabled = !ready
+            case None =>
+              btn.textContent = "⚡ Dash"
+              btn.disabled = true
+
     refreshSoloButtons()
+    refreshDashButton()
 
     if soundBtn != null then
       soundBtn.addEventListener("click", (_: dom.Event) =>
@@ -276,6 +309,13 @@ object Main:
         if soloSession != null then
           soloSession.cycleSpeed()
           refreshSoloButtons()
+      )
+    if dashBtn != null then
+      dashBtn.addEventListener("click", (_: dom.Event) =>
+        players.get(myId) match
+          case Some(me) if Rules.dashReady(me, tickCount) =>
+            send(ClientMsg.Dash(lastDx, lastDy))
+          case _ => ()
       )
 
     def steerTo(gx: Int, gy: Int): Unit =
@@ -404,19 +444,21 @@ object Main:
       }
 
       dom.window.asInstanceOf[js.Dynamic].updateDynamic("__pixelGridState")(raw)
+      refreshDashButton()
       renderFrame(ctx, canvas)
 
     var soloStarted = false
-    def startSolo(): Unit =
+    def startSolo(resume: Option[RunSnapshot] = None): Unit =
       if !soloStarted then
         soloStarted = true
+        if resumePrompt != null then resumePrompt.asInstanceOf[html.Div].style.display = "none"
         if ws != null then try ws.close() catch case _: Throwable => ()
         myId = "solo"
         val loginBtn = dom.document.getElementById("login-btn")
         if loginBtn != null then loginBtn.asInstanceOf[html.Anchor].style.display = "none"
         val shopPanel = dom.document.getElementById("shop-panel")
         if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "grid"
-        status.textContent = "Starting solo practice…"
+        status.textContent = if resume.isDefined then "Resuming run…" else "Starting solo practice…"
         val storedPrestige = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
           .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
         // Debug-only hooks for inspecting later waves from a static build:
@@ -428,13 +470,57 @@ object Main:
             case x :: y :: Nil => for a <- x.toIntOption; b <- y.toIntOption yield (a, b)
             case _             => None
         }
-        soloSession = new SoloSession(playerName, applyState, storedPrestige, debugTick, debugPoints, debugAt)
+        val onSave: String => Unit = raw =>
+          try dom.window.localStorage.setItem(RUN_KEY, raw)
+          catch case _: Throwable => ()
+        soloSession = new SoloSession(
+          playerName,
+          applyState,
+          storedPrestige,
+          debugTick,
+          debugPoints,
+          debugAt,
+          resume = resume,
+          onSave = onSave
+        )
         soloSession.start()
         if pauseBtn != null then pauseBtn.asInstanceOf[html.Button].style.display = "inline-block"
         if speedBtn != null then speedBtn.asInstanceOf[html.Button].style.display = "inline-block"
         refreshSoloButtons()
 
-    if staticSolo then startSolo()
+    def offerResume(snapshot: RunSnapshot): Unit =
+      val points = snapshot.players.get("solo").map(_.points).getOrElse(0)
+      if resumeText != null then
+        resumeText.textContent = s"Resume wave ${Rules.waveAt(snapshot.tick)} · $points pts?"
+      if resumePrompt != null then resumePrompt.asInstanceOf[html.Div].style.display = "flex"
+      status.textContent = "Saved run found — resume or start fresh."
+
+    if resumeRunBtn != null then
+      resumeRunBtn.addEventListener("click", (_: dom.Event) =>
+        loadSavedRun() match
+          case Some(snapshot) => startSolo(Some(snapshot))
+          case None =>
+            if resumePrompt != null then resumePrompt.asInstanceOf[html.Div].style.display = "none"
+            startSolo()
+      )
+    if discardRunBtn != null then
+      discardRunBtn.addEventListener("click", (_: dom.Event) =>
+        dom.window.localStorage.removeItem(RUN_KEY)
+        if resumePrompt != null then resumePrompt.asInstanceOf[html.Div].style.display = "none"
+        startSolo()
+      )
+
+    dom.window.addEventListener("pagehide", (_: dom.Event) =>
+      if soloSession != null then soloSession.saveNow()
+    )
+
+    if staticSolo then
+      // Debug URLs always start a deterministic fresh run instead of prompting.
+      val hasDebug = List("debugTick", "debugPoints", "debugAt")
+        .exists(key => Option(params.get(key)).exists(_.nonEmpty))
+      loadSavedRun() match
+        case Some(snapshot) if !hasDebug => offerResume(snapshot)
+        case _                           => startSolo()
     else
       ws = new WebSocket(wsUrl)
 

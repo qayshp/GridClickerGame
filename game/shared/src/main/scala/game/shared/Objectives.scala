@@ -1,5 +1,7 @@
 package game.shared
 
+import upickle.default.*
+
 /** Progress counters for the current run, shared by the engine and the HUD. */
 case class RunStats(
   pellets: Int = 0,
@@ -7,7 +9,7 @@ case class RunStats(
   maxCombo: Int = 0,
   wave: Int = 1,
   dashes: Int = 0
-)
+) derives ReadWriter
 
 /** One run objective: how it is measured and what it pays. */
 case class ObjectiveSpec(

@@ -97,6 +97,82 @@ test("dash moves several cells and starts its cooldown", async ({ page }) => {
   await shot(page, "dash");
 });
 
+test("on-screen dash is touch-only and counts down its cooldown", async ({ page }) => {
+  const phone = test.info().project.name === "phone";
+  const before = await openPausedAt(page, "?debugTick=10&debugAt=10,10", 10, 10);
+  const dash = page.locator("#dash-btn");
+
+  if (!phone) {
+    // Desktop keeps the keyboard dash; the touch control stays out of the way.
+    await expect(dash).toBeHidden();
+    await page.keyboard.press("Space");
+  } else {
+    await expect(dash).toBeVisible();
+    await expect(dash).toContainText("Dash");
+    await expect(dash).toBeEnabled();
+    await dash.click();
+
+    // A fresh dash starts the eight-tick cooldown, shown on the button.
+    await expect(dash).toBeDisabled();
+    await expect(dash).toContainText("8s");
+
+    await page.click("#pause-btn");
+    await expect
+      .poll(async () => (await dash.textContent()) ?? "", { timeout: 5_000 })
+      .toMatch(/Dash [1-7]s/);
+  }
+
+  await expect
+    .poll(async () => soloPlayer(await gameState(page)).lastDashTick ?? -1, { timeout: 5_000 })
+    .toBeGreaterThanOrEqual(10);
+  if (phone) {
+    const after = soloPlayer(await gameState(page));
+    expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeGreaterThan(1);
+    await shot(page, "dash-button");
+  }
+});
+
+test("a refresh offers the autosaved run and restores it", async ({ page }) => {
+  await open(page, "?debugTick=12&debugPoints=600&debugAt=10,10");
+  const pathfinder = page.locator("#upgrade-pathfinder-btn");
+  await expect(pathfinder).toBeEnabled();
+  await pathfinder.click();
+  await expect(pathfinder).toContainText(/owned/i);
+
+  // Every command and tick autosaves, so the upgrade must already be in storage.
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("pixelGridRun") ?? ""))
+    .toContain("pathfinder");
+
+  await page.click("#pause-btn");
+  await page.waitForTimeout(1_200);
+  const before = await gameState(page);
+  const beforePlayer = soloPlayer(before);
+
+  // Leave the debug query behind: debug URLs seed fresh runs, while a normal
+  // page load is what offers the autosaved run.
+  await page.goto("/");
+  const prompt = page.locator("#resume-prompt");
+  await expect(prompt).toBeVisible();
+  await expect(page.locator("#resume-text")).toContainText(`${beforePlayer.points} pts`);
+  await shot(page, "resume-prompt");
+
+  await page.click("#resume-run-btn");
+  await page.waitForFunction(() => Boolean((window as any).__pixelGridState), null, { timeout: 30_000 });
+  // Pause as soon as the restored state lands so the run does not advance.
+  await page.click("#pause-btn");
+  const after = await gameState(page);
+  const afterPlayer = soloPlayer(after);
+
+  expect(after.tick).toBeGreaterThanOrEqual(before.tick);
+  expect(after.tick).toBeLessThan(before.tick + 3);
+  expect(afterPlayer.upgrades).toContain("pathfinder");
+  expect(afterPlayer.points).toBeGreaterThanOrEqual(beforePlayer.points! - 5);
+  expect(Object.keys(after.players)).toHaveLength(3);
+  await expect(prompt).toBeHidden();
+  await shot(page, "resumed");
+});
+
 test("shop purchase and prestige update the run", async ({ page }) => {
   await open(page, "?debugPoints=600");
   const pathfinder = page.locator("#upgrade-pathfinder-btn");
