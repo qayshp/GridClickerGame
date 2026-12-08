@@ -281,7 +281,8 @@ object Main:
           players.get(myId) match
             case Some(me) =>
               val ready = Rules.dashReady(me, tickCount)
-              val left  = Math.max(0, Rules.DASH_COOLDOWN - (tickCount - me.lastDashTick))
+              val speed = if soloSession != null then soloSession.currentSpeed else 1
+              val left  = Rules.dashSecondsLeft(me, tickCount, speed)
               btn.textContent = if ready then "⚡ Dash" else s"⚡ Dash ${left}s"
               btn.disabled = !ready
             case None =>
@@ -470,9 +471,8 @@ object Main:
             case x :: y :: Nil => for a <- x.toIntOption; b <- y.toIntOption yield (a, b)
             case _             => None
         }
-        val onSave: String => Unit = raw =>
-          try dom.window.localStorage.setItem(RUN_KEY, raw)
-          catch case _: Throwable => ()
+        // SoloSession logs a warning if the browser refuses the write.
+        val onSave: String => Unit = raw => dom.window.localStorage.setItem(RUN_KEY, raw)
         soloSession = new SoloSession(
           playerName,
           applyState,

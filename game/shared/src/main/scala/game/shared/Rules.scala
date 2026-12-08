@@ -239,3 +239,11 @@ object Rules:
 
   def dashReady(p: Player, tick: Int): Boolean =
     tick - p.lastDashTick >= DASH_COOLDOWN
+
+  /** Whole seconds left on the cooldown, since higher speeds consume ticks faster. */
+  def dashSecondsLeft(p: Player, tick: Int, speed: Int): Int =
+    val left = DASH_COOLDOWN - (tick - p.lastDashTick)
+    if left <= 0 then 0
+    else
+      val s = Math.max(1, speed)
+      (left + s - 1) / s

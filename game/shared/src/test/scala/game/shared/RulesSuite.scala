@@ -111,6 +111,18 @@ class RulesSuite extends FunSuite:
     assert(Rules.dashReady(p, 10 + Rules.DASH_COOLDOWN))
   }
 
+  test("dash cooldown labels real seconds at every speed") {
+    val p = Player("p", 0, 0, "#fff", "p", true, 0, Set.empty, lastDashTick = 10)
+    assertEquals(Rules.dashSecondsLeft(p, 10, 1), Rules.DASH_COOLDOWN)
+    assertEquals(Rules.dashSecondsLeft(p, 10, 2), 4)
+    assertEquals(Rules.dashSecondsLeft(p, 10, 3), 3)
+    assertEquals(Rules.dashSecondsLeft(p, 13, 3), 2)
+    assertEquals(Rules.dashSecondsLeft(p, 10 + Rules.DASH_COOLDOWN - 1, 1), 1)
+    assertEquals(Rules.dashSecondsLeft(p, 10 + Rules.DASH_COOLDOWN, 1), 0)
+    // A stale or impossible speed still behaves like 1x.
+    assertEquals(Rules.dashSecondsLeft(p, 10, 0), Rules.DASH_COOLDOWN)
+  }
+
   test("boss waves lead with a brute and later waves mix kinds") {
     assertEquals(Rules.isBossWave(5), true)
     assertEquals(Rules.isBossWave(4), false)
