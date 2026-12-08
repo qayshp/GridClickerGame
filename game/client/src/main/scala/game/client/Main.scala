@@ -459,6 +459,10 @@ object Main:
         if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "grid"
         val resetBtn = dom.document.getElementById("reset-btn")
         if resetBtn != null then resetBtn.asInstanceOf[html.Button].style.display = "block"
+        val prestigeBtn = dom.document.getElementById("prestige-btn")
+        if prestigeBtn != null then prestigeBtn.asInstanceOf[html.Button].style.display = "block"
+        val giftBtn = dom.document.getElementById("gift-btn")
+        if giftBtn != null then giftBtn.asInstanceOf[html.Button].style.display = "block"
         status.textContent = if resume.isDefined then "Resuming run…" else "Starting solo practice…"
         val storedPrestige = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
           .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
@@ -525,13 +529,18 @@ object Main:
 
     if staticSolo then
       // Nothing is playable until a run starts: there is no auth endpoint on a
-      // static host and no game to reset, so keep both out of the resume prompt.
+      // static host and no game to reset, so keep run-only controls out of the
+      // resume prompt.
       val promptLoginBtn = dom.document.getElementById("login-btn")
       if promptLoginBtn != null then promptLoginBtn.asInstanceOf[html.Anchor].style.display = "none"
       val promptResetBtn = dom.document.getElementById("reset-btn")
       if promptResetBtn != null then promptResetBtn.asInstanceOf[html.Button].style.display = "none"
       val promptDashBtn = dom.document.getElementById("dash-btn")
       if promptDashBtn != null then promptDashBtn.asInstanceOf[html.Button].style.display = "none"
+      val promptPrestigeBtn = dom.document.getElementById("prestige-btn")
+      if promptPrestigeBtn != null then promptPrestigeBtn.asInstanceOf[html.Button].style.display = "none"
+      val promptGiftBtn = dom.document.getElementById("gift-btn")
+      if promptGiftBtn != null then promptGiftBtn.asInstanceOf[html.Button].style.display = "none"
       // Debug URLs always start a deterministic fresh run instead of prompting.
       val hasDebug = List("debugTick", "debugPoints", "debugAt")
         .exists(key => Option(params.get(key)).exists(_.nonEmpty))

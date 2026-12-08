@@ -155,11 +155,13 @@ test("a refresh offers the autosaved run and restores it", async ({ page }) => {
   const prompt = page.locator("#resume-prompt");
   await expect(prompt).toBeVisible();
   await expect(page.locator("#resume-text")).toContainText(`${beforePlayer.points} pts`);
-  // The preview board and its scores come from the snapshot, and the touch
-  // dash control only appears once a run is live.
+  // The preview board and its scores come from the snapshot, and controls that
+  // only act on a live run stay out of the prompt.
   await expect(page.locator("#leaderboard")).toContainText("Nova");
   await expect(page.locator("#leaderboard")).toContainText(String(beforePlayer.points));
   await expect(page.locator("#dash-btn")).toBeHidden();
+  await expect(page.locator("#prestige-btn")).toBeHidden();
+  await expect(page.locator("#gift-btn")).toBeHidden();
   // The saved board is painted behind the prompt, not an empty arena: count
   // the yellow pellet pixels that an unstarted board would not have.
   const foodPixels = await page.evaluate(() => {
@@ -191,6 +193,8 @@ test("a refresh offers the autosaved run and restores it", async ({ page }) => {
   expect(Object.keys(after.players)).toHaveLength(3);
   await expect(prompt).toBeHidden();
   await expect(page.locator("#reset-btn")).toBeVisible();
+  await expect(page.locator("#prestige-btn")).toBeVisible();
+  await expect(page.locator("#gift-btn")).toBeVisible();
   await shot(page, "resumed");
 });
 
