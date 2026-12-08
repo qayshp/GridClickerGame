@@ -20,13 +20,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  check:
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.tip.outputs.deploy }}
     steps:
       - name: Confirm CI tested the current tip of main
         id: tip
@@ -42,49 +42,50 @@ jobs:
             echo "::notice::Skipping deploy: main is at $tip after CI tested $tested."
           fi
 
+  deploy:
+    needs: check
+    # A stale or failed run must not publish; the whole job is gated so a step
+    # added later cannot slip past the check.
+    if: needs.check.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - uses: actions/checkout@v4
-        if: steps.tip.outputs.deploy == 'true'
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
       - uses: pnpm/action-setup@v4
-        if: steps.tip.outputs.deploy == 'true'
 
       - uses: actions/setup-node@v4
-        if: steps.tip.outputs.deploy == 'true'
         with:
           node-version: "22"
           cache: pnpm
 
       - uses: actions/setup-java@v4
-        if: steps.tip.outputs.deploy == 'true'
         with:
           distribution: temurin
           java-version: "21"
           cache: sbt
 
       - uses: sbt/setup-sbt@v1
-        if: steps.tip.outputs.deploy == 'true'
 
       - name: Install workspace dependencies
-        if: steps.tip.outputs.deploy == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Build the static solo bundle
-        if: steps.tip.outputs.deploy == 'true'
         # A project page is served under /<repo>/, so the bundle must be built
         # with that base path. With a custom domain, set BASE_PATH=/ instead.
         run: BASE_PATH="/${{ github.event.repository.name }}/" bash deploy/sites/prepare.sh
 
       - uses: actions/configure-pages@v5
-        if: steps.tip.outputs.deploy == 'true'
 
       - uses: actions/upload-pages-artifact@v3
-        if: steps.tip.outputs.deploy == 'true'
         with:
           path: artifacts/pixel-game/dist/public
 
       - name: Deploy to GitHub Pages
         id: deployment
-        if: steps.tip.outputs.deploy == 'true'
         uses: actions/deploy-pages@v4

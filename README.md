@@ -232,7 +232,8 @@ No server or database is required.
   https://qayshp.github.io/GridClickerGame/. It only publishes when the tested
   commit is still the tip of `main`, so a failing or superseded build never
   reaches the site. No repository secrets are needed. With a custom domain,
-  build with `BASE_PATH=/` instead.
+  build with `BASE_PATH=/` instead. To republish without a new commit, re-run
+  the latest `Deploy to GitHub Pages` run from the Actions tab.
 - **Freebuff Sites copy:** https://pixel-grid-3q91gr.freebuff.site (preview:
   https://pixel-grid-3q91gr-preview.freebuff.site) serves the same bundle with
   the worker in `deploy/sites/`. Freebuff Sites has no CLI, API token or

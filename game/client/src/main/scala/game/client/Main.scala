@@ -392,12 +392,7 @@ object Main:
       val newWanders = state.wandered.map(f => WanderAnim(f.x, f.y, now))
 
       val prevWave = wave
-      players   = state.players
-      food      = state.food
-      monsters  = state.monsters
-      tickCount = state.tick
-      wave      = state.wave
-      modifier  = state.modifier
+      adoptBoard(state.players, state.food, state.monsters, state.tick, state.wave, state.modifier)
       if lastWave > 0 && state.wave > lastWave then waveBannerStart = now
       if state.wave > lastWave then lastWave = state.wave
 
@@ -495,13 +490,9 @@ object Main:
 
     /** Paint the saved run behind the prompt so the choice shows the board it restores. */
     def showSavedBoard(snapshot: RunSnapshot): Unit =
-      players   = snapshot.players
-      food      = snapshot.food
-      monsters  = snapshot.monsters
-      tickCount = snapshot.tick
-      wave      = Rules.waveAt(snapshot.tick)
-      modifier  = Rules.modifierFor(wave)
-      myId      = "solo"
+      val savedWave = Rules.waveAt(snapshot.tick)
+      adoptBoard(snapshot.players, snapshot.food, snapshot.monsters, snapshot.tick, savedWave, Rules.modifierFor(savedWave))
+      myId = "solo"
       updateLeaderboard(players)
       renderFrame(ctx, canvas)
 
@@ -539,6 +530,8 @@ object Main:
       if promptLoginBtn != null then promptLoginBtn.asInstanceOf[html.Anchor].style.display = "none"
       val promptResetBtn = dom.document.getElementById("reset-btn")
       if promptResetBtn != null then promptResetBtn.asInstanceOf[html.Button].style.display = "none"
+      val promptDashBtn = dom.document.getElementById("dash-btn")
+      if promptDashBtn != null then promptDashBtn.asInstanceOf[html.Button].style.display = "none"
       // Debug URLs always start a deterministic fresh run instead of prompting.
       val hasDebug = List("debugTick", "debugPoints", "debugAt")
         .exists(key => Option(params.get(key)).exists(_.nonEmpty))
@@ -694,6 +687,22 @@ object Main:
       animating = false
 
   // ---------- rendering ----------
+
+  /** Single writer for the board state shared by live frames and the resume preview. */
+  def adoptBoard(
+    ps: Map[String, Player],
+    fd: List[FoodPos],
+    ms: List[Monster],
+    tick: Int,
+    wv: Int,
+    mod: String
+  ): Unit =
+    players   = ps
+    food      = fd
+    monsters  = ms
+    tickCount = tick
+    wave      = wv
+    modifier  = mod
 
   def renderFrame(ctx: CanvasRenderingContext2D, canvas: Canvas): Unit =
     val w = canvas.width
