@@ -455,6 +455,9 @@ object Main:
         if resumePrompt != null then resumePrompt.asInstanceOf[html.Div].style.display = "none"
         if ws != null then try ws.close() catch case _: Throwable => ()
         myId = "solo"
+        // The preview board is not this run's previous frame: clear the score
+        // baseline so starting or resuming does not read as a monster hit.
+        players = Map.empty
         val loginBtn = dom.document.getElementById("login-btn")
         if loginBtn != null then loginBtn.asInstanceOf[html.Anchor].style.display = "none"
         val shopPanel = dom.document.getElementById("shop-panel")
