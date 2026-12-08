@@ -490,7 +490,20 @@ object Main:
         if speedBtn != null then speedBtn.asInstanceOf[html.Button].style.display = "inline-block"
         refreshSoloButtons()
 
+    /** Paint the saved run behind the prompt so the choice shows the board it restores. */
+    def showSavedBoard(snapshot: RunSnapshot): Unit =
+      players   = snapshot.players
+      food      = snapshot.food
+      monsters  = snapshot.monsters
+      tickCount = snapshot.tick
+      wave      = Rules.waveAt(snapshot.tick)
+      modifier  = Rules.modifierFor(wave)
+      myId      = "solo"
+      updateLeaderboard(players)
+      renderFrame(ctx, canvas)
+
     def offerResume(snapshot: RunSnapshot): Unit =
+      showSavedBoard(snapshot)
       val points = snapshot.players.get("solo").map(_.points).getOrElse(0)
       if resumeText != null then
         resumeText.textContent = s"Resume wave ${Rules.waveAt(snapshot.tick)} · $points pts?"

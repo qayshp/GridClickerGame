@@ -155,6 +155,18 @@ test("a refresh offers the autosaved run and restores it", async ({ page }) => {
   const prompt = page.locator("#resume-prompt");
   await expect(prompt).toBeVisible();
   await expect(page.locator("#resume-text")).toContainText(`${beforePlayer.points} pts`);
+  // The saved board is painted behind the prompt, not an empty arena: count
+  // the yellow pellet pixels that an unstarted board would not have.
+  const foodPixels = await page.evaluate(() => {
+    const canvas = document.querySelector("canvas") as HTMLCanvasElement;
+    const data = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+    let yellow = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > 200 && data[i + 1] > 180 && data[i + 2] < 140) yellow++;
+    }
+    return yellow;
+  });
+  expect(foodPixels).toBeGreaterThan(50);
   // A static host has no auth endpoint and the prompt's run has not started.
   await expect(page.locator("#login-btn")).toBeHidden();
   await expect(page.locator("#reset-btn")).toBeHidden();
