@@ -337,6 +337,11 @@ object Main:
           send(ClientMsg.Dir(dx, dy))
       }
 
+    // Space must activate a focused button, not dash.
+    def isControl(e: dom.KeyboardEvent): Boolean = e.target match
+      case el: dom.Element => el.tagName == "BUTTON" || el.tagName == "A"
+      case _               => false
+
     val onKey: js.Function1[dom.KeyboardEvent, Unit] = (e: dom.KeyboardEvent) =>
       val dir = e.key match
         case "ArrowUp" | "w" | "W"    => Some((0, -1))
@@ -350,7 +355,7 @@ object Main:
           lastDy = dy
           send(ClientMsg.Dir(dx, dy))
           e.preventDefault()
-        case None if e.key == " " =>
+        case None if e.key == " " && !isControl(e) =>
           send(ClientMsg.Dash(lastDx, lastDy))
           e.preventDefault()
         case None if e.key == "p" || e.key == "P" =>
@@ -629,6 +634,9 @@ object Main:
       b.disabled   = me.points < ocCost
       b.setAttribute("data-state", if me.overclock > 0 then "owned" else "")
 
+  def escapeHtml(s: String): String =
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
   def updateLeaderboard(ps: Map[String, Player]): Unit =
     val el = dom.document.getElementById("leaderboard")
     if el == null then return
@@ -640,10 +648,10 @@ object Main:
       val you  = if p.id == myId then """ <span class="lb-you">(you)</span>""" else ""
       val dot  = if p.online then """<span class="lb-dot on">●</span>""" else """<span class="lb-dot off">○</span>"""
       val cls  = if p.online then "" else " lb-offline"
-      s"""<span class="lb-chip$cls">$dot ${p.name}$you <span class="lb-score">${p.points}</span></span>"""
+      s"""<span class="lb-chip$cls">$dot ${escapeHtml(p.name)}$you <span class="lb-score">${p.points}</span></span>"""
     }.mkString
     val best = hall.take(3).map { e =>
-      s"""<span class="lb-chip lb-hall">🏆 ${e.name} <span class="lb-score">${e.points}</span></span>"""
+      s"""<span class="lb-chip lb-hall">🏆 ${escapeHtml(e.name)} <span class="lb-score">${e.points}</span></span>"""
     }.mkString
     val bestBlock = if best.nonEmpty then s"""<span class="lb-label">Best</span>$best""" else ""
     el.innerHTML = s"""<span class="lb-label">Players</span>$chips$bestBlock"""
@@ -657,7 +665,7 @@ object Main:
         val state = if p.online then "online" else "away"
         val pres  = if p.prestige > 0 then s" · Prestige Lv ${p.prestige}" else ""
         val cls   = if p.id == myId then " you" else ""
-        s"""<div class="pl-row$cls">$dot<span class="pl-who"><span class="pl-name">${p.name}$you</span><span class="pl-meta">$state$pres</span></span><span class="pl-score">${p.points}</span></div>"""
+        s"""<div class="pl-row$cls">$dot<span class="pl-who"><span class="pl-name">${escapeHtml(p.name)}$you</span><span class="pl-meta">$state$pres</span></span><span class="pl-score">${p.points}</span></div>"""
       }.mkString
       list.innerHTML = if rows.isEmpty then """<div class="pl-empty">No players yet.</div>""" else rows
     val count = dom.document.getElementById("players-count")
@@ -761,7 +769,7 @@ object Main:
 
     for f <- food do drawFood(ctx, f, c)
     for m <- monsters do drawMonster(ctx, m, c)
-    for (_, p) <- players do drawPlayer(ctx, p, p.id == myId, c)
+    for (_, p) <- players do drawPlayer(ctx, p, p.id == myId, c, w, h)
 
     val now = dom.window.performance.now()
     for a <- wanderAnims do drawWanderAnim(ctx, a, c, now)
@@ -1022,7 +1030,7 @@ object Main:
     ctx.fillRect(fx + off + dot, fy + off + dot, dot, dot)
     ctx.restore()
 
-  def drawPlayer(ctx: CanvasRenderingContext2D, p: Player, isMe: Boolean, c: Int): Unit =
+  def drawPlayer(ctx: CanvasRenderingContext2D, p: Player, isMe: Boolean, c: Int, w: Int, h: Int): Unit =
     val px = p.x * c
     val py = p.y * c
     val hasPf = p.upgrades.contains("pathfinder")
@@ -1140,27 +1148,37 @@ object Main:
         ctx.fillText("✦", px + 1, py + c - 2)
       ctx.shadowBlur = 0
 
-    // Name + pts labels, outlined so they stay readable over any tile.
+    // Name + pts labels, outlined, widened-clamped and kept inside the canvas.
     if c >= 14 then
       ctx.save()
       val fontSize = Math.max(9, Math.round(c * 0.5).toInt)
       val ptsSize  = Math.max(8, fontSize - 2)
       val nameLine = if p.online then p.name else s"${p.name} (away)"
       val ptsLine  = s"${p.points} pts"
-      ctx.textAlign = "center"
-      ctx.lineJoin  = "round"
+      ctx.textAlign  = "center"
+      ctx.lineJoin   = "round"
       ctx.shadowBlur = 0
+      ctx.font       = s"bold ${fontSize}px monospace"
+      val nameW      = ctx.measureText(nameLine).width
+      ctx.font       = s"bold ${ptsSize}px monospace"
+      val ptsW       = ctx.measureText(ptsLine).width
+      val labelW     = Math.max(nameW, ptsW)
+      val cx         = Math.max(labelW / 2 + 2, Math.min(px + c / 2, w - labelW / 2 - 2))
+      // Stack both lines above the cell when below would run off the edge.
+      val below = py + c + fontSize + ptsSize <= h - 1
+      val nameY = if below then py + c + fontSize else py - ptsSize - 5
+      val ptsY  = if below then nameY + ptsSize else py - 3
       ctx.font      = s"bold ${fontSize}px monospace"
       ctx.lineWidth = Math.max(2, fontSize / 4)
       ctx.strokeStyle = "rgba(4,4,14,0.92)"
       ctx.fillStyle   = if isMe then "#ffffff" else if p.online then "#e2e2ff" else "#b0b0d4"
-      ctx.strokeText(nameLine, px + c / 2, py + c + fontSize)
-      ctx.fillText(nameLine, px + c / 2, py + c + fontSize)
+      ctx.strokeText(nameLine, cx, nameY)
+      ctx.fillText(nameLine, cx, nameY)
       ctx.font      = s"bold ${ptsSize}px monospace"
       ctx.lineWidth = Math.max(2, ptsSize / 4)
       ctx.fillStyle = if isMe then "#b8ffb8" else if p.online then "#c2c2ea" else "#9a9ac4"
-      ctx.strokeText(ptsLine, px + c / 2, py + c + fontSize + ptsSize)
-      ctx.fillText(ptsLine, px + c / 2, py + c + fontSize + ptsSize)
+      ctx.strokeText(ptsLine, cx, ptsY)
+      ctx.fillText(ptsLine, cx, ptsY)
       ctx.restore()
 
     // Combo streak above the player (or inside the top of the cell on row 0)

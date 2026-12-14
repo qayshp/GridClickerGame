@@ -217,6 +217,13 @@ test("the player list shows every player and their score", async ({ page }) => {
 
   await page.click("#players-btn");
   await expect(list).toBeHidden();
+
+  // Space on a focused button must open the list, not trigger a dash.
+  await page.locator("#players-btn").focus();
+  await page.keyboard.press("Space");
+  await expect(list).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(list).toBeHidden();
 });
 
 test("shop purchase and prestige update the run", async ({ page }) => {
