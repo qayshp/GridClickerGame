@@ -198,6 +198,27 @@ test("a refresh offers the autosaved run and restores it", async ({ page }) => {
   await shot(page, "resumed");
 });
 
+test("the player list shows every player and their score", async ({ page }) => {
+  await open(page, "?debugPoints=600");
+  await page.click("#pause-btn");
+  const list = page.locator("#player-list");
+  await expect(page.locator("#players-btn")).toBeVisible();
+  await expect(list).toBeHidden();
+
+  await page.click("#players-btn");
+  await expect(list).toBeVisible();
+  await expect(list.locator(".pl-row")).toHaveCount(3);
+  await expect(list.locator(".pl-row.you")).toHaveCount(1);
+  await expect(list).toContainText("Guest");
+  await expect(list).toContainText("Nova");
+  await expect(list).toContainText("Rex");
+  await expect(page.locator("#players-count")).toHaveText("3");
+  await shot(page, "player-list");
+
+  await page.click("#players-btn");
+  await expect(list).toBeHidden();
+});
+
 test("shop purchase and prestige update the run", async ({ page }) => {
   await open(page, "?debugPoints=600");
   const pathfinder = page.locator("#upgrade-pathfinder-btn");

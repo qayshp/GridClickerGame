@@ -235,6 +235,15 @@ object Main:
           send(ClientMsg.Gift(target.id))
         }
       )
+    val listBtn = dom.document.getElementById("players-btn")
+    if listBtn != null then
+      listBtn.addEventListener("click", (_: dom.Event) =>
+        val nextOpen = listBtn.getAttribute("aria-expanded") != "true"
+        listBtn.setAttribute("aria-expanded", nextOpen.toString)
+        val listEl = dom.document.getElementById("player-list")
+        if listEl != null then
+          if nextOpen then listEl.removeAttribute("hidden") else listEl.setAttribute("hidden", "")
+      )
     val rstBtn = dom.document.getElementById("reset-btn")
     if rstBtn != null then
       rstBtn.addEventListener("click", (_: dom.Event) =>
@@ -638,6 +647,21 @@ object Main:
     }.mkString
     val bestBlock = if best.nonEmpty then s"""<span class="lb-label">Best</span>$best""" else ""
     el.innerHTML = s"""<span class="lb-label">Players</span>$chips$bestBlock"""
+
+    // Full player list, readable at a glance and independent of the chip row.
+    val list = dom.document.getElementById("player-list")
+    if list != null then
+      val rows = sorted.map { p =>
+        val dot   = if p.online then """<span class="pl-dot on">●</span>""" else """<span class="pl-dot off">○</span>"""
+        val you   = if p.id == myId then """<span class="pl-you">you</span>""" else ""
+        val state = if p.online then "online" else "away"
+        val pres  = if p.prestige > 0 then s" · Prestige Lv ${p.prestige}" else ""
+        val cls   = if p.id == myId then " you" else ""
+        s"""<div class="pl-row$cls">$dot<span class="pl-who"><span class="pl-name">${p.name}$you</span><span class="pl-meta">$state$pres</span></span><span class="pl-score">${p.points}</span></div>"""
+      }.mkString
+      list.innerHTML = if rows.isEmpty then """<div class="pl-empty">No players yet.</div>""" else rows
+    val count = dom.document.getElementById("players-count")
+    if count != null then count.textContent = ps.size.toString
 
   def updateGiftUI(me: Player): Unit =
     val el = dom.document.getElementById("gift-btn")
@@ -1116,17 +1140,28 @@ object Main:
         ctx.fillText("✦", px + 1, py + c - 2)
       ctx.shadowBlur = 0
 
-    // Name + pts labels
+    // Name + pts labels, outlined so they stay readable over any tile.
     if c >= 14 then
-      ctx.fillStyle = if isMe then "#ffffff" else if p.online then "#aaaacc" else "#666688"
-      val fontSize = Math.max(7, c / 4)
-      ctx.font = s"bold ${fontSize}px monospace"
-      ctx.textAlign = "center"
+      ctx.save()
+      val fontSize = Math.max(9, Math.round(c * 0.5).toInt)
+      val ptsSize  = Math.max(8, fontSize - 2)
       val nameLine = if p.online then p.name else s"${p.name} (away)"
+      val ptsLine  = s"${p.points} pts"
+      ctx.textAlign = "center"
+      ctx.lineJoin  = "round"
+      ctx.shadowBlur = 0
+      ctx.font      = s"bold ${fontSize}px monospace"
+      ctx.lineWidth = Math.max(2, fontSize / 4)
+      ctx.strokeStyle = "rgba(4,4,14,0.92)"
+      ctx.fillStyle   = if isMe then "#ffffff" else if p.online then "#e2e2ff" else "#b0b0d4"
+      ctx.strokeText(nameLine, px + c / 2, py + c + fontSize)
       ctx.fillText(nameLine, px + c / 2, py + c + fontSize)
-      ctx.font = s"${(fontSize * 0.85).toInt}px monospace"
-      ctx.fillStyle = if isMe then "#aaffaa" else if p.online then "#7777aa" else "#555577"
-      ctx.fillText(s"${p.points} pts", px + c / 2, py + c + fontSize * 2)
+      ctx.font      = s"bold ${ptsSize}px monospace"
+      ctx.lineWidth = Math.max(2, ptsSize / 4)
+      ctx.fillStyle = if isMe then "#b8ffb8" else if p.online then "#c2c2ea" else "#9a9ac4"
+      ctx.strokeText(ptsLine, px + c / 2, py + c + fontSize + ptsSize)
+      ctx.fillText(ptsLine, px + c / 2, py + c + fontSize + ptsSize)
+      ctx.restore()
 
     // Combo streak above the player (or inside the top of the cell on row 0)
     if p.online && p.combo >= 2 && c >= 12 then

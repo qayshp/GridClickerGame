@@ -258,37 +258,96 @@
       flex-wrap: wrap;
       justify-content: center;
       align-items: center;
-      gap: 4px 10px;
+      gap: 5px 10px;
       width: 100%;
-      margin-top: 5px;
+      margin-top: 6px;
       flex-shrink: 0;
-      min-height: 18px;
+      min-height: 22px;
     }
     .lb-label {
-      font-size: 9px;
+      font-size: 10px;
       letter-spacing: 2px;
-      color: #4444aa;
+      color: #7070c0;
       text-transform: uppercase;
     }
     .lb-chip {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
-      font-size: clamp(9px, 1.8vw, 11px);
-      color: #ccccee;
-      background: #0d0d1e;
-      border: 1px solid #1e1e40;
-      border-radius: 3px;
-      padding: 1px 6px;
+      gap: 5px;
+      font-size: clamp(11px, 2.3vw, 13px);
+      font-weight: bold;
+      color: #f0f0ff;
+      background: #141432;
+      border: 1px solid #3a3a70;
+      border-radius: 4px;
+      padding: 2px 8px;
     }
-    .lb-chip.lb-offline { color: #555577; border-color: #111130; }
-    .lb-dot { font-size: 7px; }
-    .lb-dot.on { color: #44ff88; }
-    .lb-dot.off { color: #333355; }
-    .lb-score { color: #ffe84d; margin-left: 2px; }
-    .lb-offline .lb-score { color: #776644; }
-    .lb-you { color: #aaaaff; font-size: 0.85em; }
+    .lb-chip.lb-offline { color: #9a9ac0; border-color: #2a2a4a; }
+    .lb-dot { font-size: 8px; }
+    .lb-dot.on { color: #55ff99; }
+    .lb-dot.off { color: #55557a; }
+    .lb-score { color: #ffe84d; margin-left: 2px; font-weight: bold; }
+    .lb-offline .lb-score { color: #b8a060; }
+    .lb-you { color: #b9c4ff; font-size: 0.8em; font-weight: normal; }
     .lb-hall { color: #ffd166; border-color: #554411; background: #141007; }
+
+    /* Player list */
+    #players-view { width: 100%; margin-top: 6px; flex-shrink: 0; }
+    .players-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 6px 10px;
+      background: #101024;
+      color: #d5d5f2;
+      border: 1px solid #2c2c5a;
+      border-radius: 6px;
+      font-family: 'Courier New', monospace;
+      font-size: clamp(11px, 2.2vw, 13px);
+      cursor: pointer;
+      text-align: left;
+    }
+    .players-toggle:hover { border-color: #5555aa; color: #fff; }
+    .players-toggle[aria-expanded="true"] { border-color: #5555aa; background: #161634; }
+    .players-caret { color: #7b8ff5; transition: transform 0.15s; }
+    .players-toggle[aria-expanded="true"] .players-caret { transform: rotate(90deg); }
+    .players-count { margin-left: auto; color: #ffe84d; font-weight: bold; }
+    #player-list {
+      width: 100%;
+      margin-top: 4px;
+      background: #0a0a18;
+      border: 1px solid #26264c;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    #player-list[hidden] { display: none; }
+    .pl-row {
+      display: grid;
+      grid-template-columns: 12px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-top: 1px solid #1a1a34;
+    }
+    .pl-row:first-child { border-top: 0; }
+    .pl-row.you { background: #14142c; }
+    .pl-dot { font-size: 9px; }
+    .pl-dot.on { color: #55ff99; }
+    .pl-dot.off { color: #55557a; }
+    .pl-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .pl-name {
+      color: #f4f4ff;
+      font-size: 13px;
+      font-weight: bold;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pl-you { color: #a8b6ff; font-size: 10px; font-style: normal; margin-left: 4px; }
+    .pl-meta { color: #9090c8; font-size: 10px; }
+    .pl-score { color: #ffe84d; font-size: 13px; font-weight: bold; }
+    .pl-empty { padding: 8px 10px; color: #9090c8; font-size: 11px; }
 
     /* Objectives */
     #objectives {
@@ -374,6 +433,14 @@
     <button id="upgrade-overclock-btn" class="upgrade-btn" disabled>Overclock ⟳  —  60 pts</button>
   </div>
   <div id="leaderboard"></div>
+  <div id="players-view">
+    <button id="players-btn" class="players-toggle" aria-expanded="false" aria-controls="player-list">
+      <span class="players-caret" aria-hidden="true">▸</span>
+      <span>Player list</span>
+      <span id="players-count" class="players-count">0</span>
+    </button>
+    <div id="player-list" hidden></div>
+  </div>
   <div id="objectives"></div>
   <button id="reset-btn">⟳ Reset Game</button>
   <button id="prestige-btn" disabled>✦ Prestige</button>
