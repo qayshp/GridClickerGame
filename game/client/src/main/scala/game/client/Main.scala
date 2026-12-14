@@ -235,14 +235,24 @@ object Main:
           send(ClientMsg.Gift(target.id))
         }
       )
-    val listBtn = dom.document.getElementById("players-btn")
-    if listBtn != null then
-      listBtn.addEventListener("click", (_: dom.Event) =>
-        val nextOpen = listBtn.getAttribute("aria-expanded") != "true"
-        listBtn.setAttribute("aria-expanded", nextOpen.toString)
+    def togglePlayerList(): Unit =
+      val btn = dom.document.getElementById("players-btn")
+      if btn != null then
+        val nextOpen = btn.getAttribute("aria-expanded") != "true"
+        btn.setAttribute("aria-expanded", nextOpen.toString)
         val listEl = dom.document.getElementById("player-list")
         if listEl != null then
           if nextOpen then listEl.removeAttribute("hidden") else listEl.setAttribute("hidden", "")
+    val listBtn = dom.document.getElementById("players-btn")
+    if listBtn != null then
+      listBtn.addEventListener("click", (_: dom.Event) => togglePlayerList())
+      // Space is the dash key, so the toggle handles it directly instead of
+      // letting the document shortcut fire.
+      listBtn.addEventListener("keydown", (e: dom.KeyboardEvent) =>
+        if e.key == " " then
+          e.preventDefault()
+          e.stopPropagation()
+          togglePlayerList()
       )
     val rstBtn = dom.document.getElementById("reset-btn")
     if rstBtn != null then
@@ -337,11 +347,6 @@ object Main:
           send(ClientMsg.Dir(dx, dy))
       }
 
-    // Space must activate a focused button, not dash.
-    def isControl(e: dom.KeyboardEvent): Boolean = e.target match
-      case el: dom.Element => el.tagName == "BUTTON" || el.tagName == "A"
-      case _               => false
-
     val onKey: js.Function1[dom.KeyboardEvent, Unit] = (e: dom.KeyboardEvent) =>
       val dir = e.key match
         case "ArrowUp" | "w" | "W"    => Some((0, -1))
@@ -355,7 +360,7 @@ object Main:
           lastDy = dy
           send(ClientMsg.Dir(dx, dy))
           e.preventDefault()
-        case None if e.key == " " && !isControl(e) =>
+        case None if e.key == " " =>
           send(ClientMsg.Dash(lastDx, lastDy))
           e.preventDefault()
         case None if e.key == "p" || e.key == "P" =>
