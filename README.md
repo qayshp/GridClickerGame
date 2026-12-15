@@ -234,12 +234,15 @@ No server or database is required.
   reaches the site. No repository secrets are needed. With a custom domain,
   build with `BASE_PATH=/` instead. To republish without a new commit, re-run
   the latest `Deploy to GitHub Pages` run from the Actions tab.
-- **Freebuff Sites copy:** https://pixel-grid-3q91gr.freebuff.site (preview:
+- **Freebuff Sites copy:** https://gridclicker.freebuff.site (preview:
   https://pixel-grid-3q91gr-preview.freebuff.site) serves the same bundle with
-  the worker in `deploy/sites/`. Freebuff Sites has no CLI, API token or
-  headless publish mode, so GitHub Actions cannot update it: run
-  `deploy/sites/prepare.sh` and republish from a Freebuff chat (or its Publish
-  button). Both hosts serve static assets only, so they play solo practice.
+  the worker in `deploy/sites/`. Freebuff Sites has no CLI or token for GitHub
+  Actions, so CI cannot update it: run `deploy/sites/prepare.sh` and republish
+  from a Freebuff chat with the Sites tools. Both hosts serve the static
+  build; it plays solo unless the page is built with a game server URL or
+  opened with `?ws=`.
+- **Multiplayer plan:** [docs/multiplayer-plan.md](docs/multiplayer-plan.md)
+  covers rooms, reconnect, the protocol changes and the host choice.
 - **Connecting the static page to a separate game server:** append
   `?ws=wss://your-host/ws` to the static URL. Without it the client uses the
   page's own origin and falls back to solo practice when the socket fails.
