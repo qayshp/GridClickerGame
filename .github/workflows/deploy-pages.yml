@@ -75,9 +75,31 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build the static solo bundle
+      - name: Resolve the room server URL
+        # PIXEL_GRID_WS wins when set. Otherwise the page points at the Fly app
+        # from fly.toml (or FLY_APP_NAME) and still falls back to solo play when
+        # that server is not reachable.
+        id: ws
+        env:
+          PIXEL_GRID_WS_VAR: ${{ vars.PIXEL_GRID_WS }}
+          FLY_APP_VAR: ${{ vars.FLY_APP_NAME }}
+        run: |
+          ws="$PIXEL_GRID_WS_VAR"
+          app="$FLY_APP_VAR"
+          if [ -z "$app" ]; then
+            app="$(sed -n 's/^app *= *"\([^"]*\)".*/\1/p' fly.toml | head -n1)"
+          fi
+          if [ -z "$ws" ] && [ -n "$app" ]; then
+            ws="wss://${app}.fly.dev/ws"
+          fi
+          echo "ws=$ws" >> "$GITHUB_OUTPUT"
+          echo "Room server URL baked into the page: ${ws:-none (solo only)}"
+
+      - name: Build the static bundle
         # A project page is served under /<repo>/, so the bundle must be built
         # with that base path. With a custom domain, set BASE_PATH=/ instead.
+        env:
+          PIXEL_GRID_WS: ${{ steps.ws.outputs.ws }}
         run: BASE_PATH="/${{ github.event.repository.name }}/" bash deploy/sites/prepare.sh
 
       - uses: actions/configure-pages@v5

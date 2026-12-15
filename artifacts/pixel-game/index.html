@@ -86,6 +86,35 @@
       flex-shrink: 0;
     }
 
+    /* Private room strip: code, online count, connection state and invite link. */
+    #room-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 6px 8px;
+      width: 100%;
+      margin-bottom: 8px;
+      padding: 5px 8px;
+      background: #0d0d1e;
+      border: 1px solid #1e1e40;
+      border-radius: 6px;
+      flex-shrink: 0;
+      font-size: 11px;
+    }
+    #room-bar[hidden] { display: none; }
+    .room-tag { font-size: 9px; letter-spacing: 2px; color: #7070c0; text-transform: uppercase; }
+    #room-code { color: #ffe84d; font-weight: bold; letter-spacing: 2px; font-size: 13px; }
+    #room-players { color: #7fd6a4; font-size: 10px; }
+    #room-state { color: #9090c8; font-size: 10px; }
+    #room-state[data-tone="ok"] { color: #55cc88; }
+    #room-state[data-tone="warn"] { color: #ffd166; }
+    #room-state[data-tone="err"] { color: #ff7777; }
+    #copy-invite-btn { color: #aabbff; border-color: #2a2a5a; }
+    #copy-invite-btn:hover { border-color: #7b8ff5; color: #ffffff; }
+    #play-solo-btn { color: #ffe84d; border-color: #665500; }
+    #play-solo-btn[hidden] { display: none; }
+
     /* Resume prompt shown when a locally autosaved run exists */
     #resume-prompt {
       display: none;
@@ -391,6 +420,19 @@
       margin-left: 5px;
       vertical-align: 1px;
     }
+    .pl-host {
+      display: inline-block;
+      color: #0d0d12;
+      background: #7b8ff5;
+      font-size: 9px;
+      font-style: normal;
+      font-weight: bold;
+      letter-spacing: 0.5px;
+      border-radius: 3px;
+      padding: 1px 4px;
+      margin-left: 5px;
+      vertical-align: 1px;
+    }
     .pl-meta { color: #9090c8; font-size: 10px; }
     .pl-score { color: #ffe84d; font-size: 13px; font-weight: bold; }
     .pl-empty { padding: 8px 10px; color: #9090c8; font-size: 11px; }
@@ -446,6 +488,14 @@
       <button id="logout-btn" onclick="location.href='/api/logout'">Log out</button>
     </div>
   </header>
+  <div id="room-bar" hidden aria-live="polite">
+    <span class="room-tag">Room</span>
+    <span id="room-code">------</span>
+    <span id="room-players" title="Players online (room cap 8)">1/8</span>
+    <span id="room-state" data-tone="warn">Connecting…</span>
+    <button id="copy-invite-btn" class="ctrl-btn" type="button" title="Copy the invite link for this room">🔗 Copy invite link</button>
+    <button id="play-solo-btn" class="ctrl-btn" type="button" hidden>Play solo</button>
+  </div>
   <div id="resume-prompt">
     <span id="resume-text">Resume your last run?</span>
     <span id="resume-actions">

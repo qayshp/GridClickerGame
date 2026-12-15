@@ -2,6 +2,9 @@ package game.shared
 
 import upickle.default.*
 
+/** Wire version for the room envelope. Bump when the message shapes change. */
+val ProtocolVersion = 1
+
 case class Player(
   id: String,
   x: Int,
@@ -29,7 +32,15 @@ case class Player(
 
 sealed trait ClientMsg derives ReadWriter
 object ClientMsg:
-  case class Join(name: String, clientId: String, userId: String, prestige: Int = 0) extends ClientMsg derives ReadWriter
+  case class Join(
+    name: String,
+    clientId: String,
+    userId: String = "",
+    prestige: Int = 0,
+    room: String = "",
+    resumeToken: String = "",
+    version: Int = ProtocolVersion
+  ) extends ClientMsg derives ReadWriter
   case class Heartbeat() extends ClientMsg derives ReadWriter
   case class BuyUpgrade(upgradeId: String) extends ClientMsg derives ReadWriter
   case class Reset() extends ClientMsg derives ReadWriter
@@ -37,6 +48,33 @@ object ClientMsg:
   case class Dash(dx: Int, dy: Int) extends ClientMsg derives ReadWriter
   case class Prestige() extends ClientMsg derives ReadWriter
   case class Gift(targetId: String) extends ClientMsg derives ReadWriter
+
+/** Messages sent from the room server to a browser. */
+sealed trait ServerMsg derives ReadWriter
+object ServerMsg:
+  /** Sent once after a join is accepted, and again on a valid reconnect. */
+  case class Welcome(
+    room: String,
+    youId: String,
+    hostId: String,
+    tickRate: Int,
+    resumeToken: String = "",
+    version: Int = ProtocolVersion
+  ) extends ServerMsg derives ReadWriter
+  /** A full board snapshot, sent at the room tick rate. */
+  case class State(state: ServerState) extends ServerMsg derives ReadWriter
+  case class Error(code: String, message: String) extends ServerMsg derives ReadWriter
+  /** The first player left for long enough that another connected player became host. */
+  case class HostChanged(hostId: String) extends ServerMsg derives ReadWriter
+
+object ErrorCodes:
+  val RoomFull        = "RoomFull"
+  val BadRoom         = "BadRoom"
+  val RateLimited     = "RateLimited"
+  val NotHost         = "NotHost"
+  val VersionMismatch = "VersionMismatch"
+  val BadMessage      = "BadMessage"
+  val NotJoined       = "NotJoined"
 
 case class Objective(
   id: String,

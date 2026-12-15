@@ -1,0 +1,89 @@
+name: Deploy to Fly.io
+
+# Deploy the room server only after CI passes, so a failing test never reaches
+# the live app. Like the Pages workflow, the job deploys the exact commit CI
+# tested and skips itself if main has moved on.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fly-io
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.check.outputs.deploy }}
+      sha: ${{ steps.check.outputs.sha }}
+      app: ${{ steps.check.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Confirm tip of main, deploy token and app name
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_APP_VAR: ${{ vars.FLY_APP_NAME }}
+        run: |
+          tested="${{ github.event.workflow_run.head_sha }}"
+          tip="$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)"
+          app="$FLY_APP_VAR"
+          if [ -z "$app" ]; then
+            app="$(sed -n 's/^app *= *"\([^"]*\)".*/\1/p' fly.toml | head -n1)"
+          fi
+          echo "sha=$tested" >> "$GITHUB_OUTPUT"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          if [ "$tip" != "$tested" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping deploy: main is at $tip after CI tested $tested."
+          elif [ -z "$FLY_API_TOKEN" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Skipping Fly deploy: add the repository secret FLY_API_TOKEN (fly tokens create deploy -a $app -x 8760h), then re-run this workflow."
+          elif [ -z "$app" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::error::No Fly app name found in fly.toml or the FLY_APP_NAME repository variable."
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: preflight
+    if: needs.preflight.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+
+      - uses: sbt/setup-sbt@v1
+
+      - name: Build the server jar
+        working-directory: game
+        run: sbt -batch "server/assembly"
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy one always-on machine
+        # Rooms live in one process's memory, so never run two machines for this app.
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_APP: ${{ needs.preflight.outputs.app }}
+        run: flyctl deploy --remote-only --ha=false --app "$FLY_APP"

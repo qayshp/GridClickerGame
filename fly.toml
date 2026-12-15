@@ -1,0 +1,35 @@
+# Fly.io configuration for the Pixel Grid room server.
+#
+# This app exists in the `personal` Fly org (Qays Poonawala). If you rename it,
+# create the new app on Fly first; GitHub Actions reads this file for the deploy
+# app name and the Pages server URL (`wss://<app>.fly.dev/ws`).
+app = "pixel-grid-rooms"
+# Closest region to most players; change it if your group lives elsewhere.
+primary_region = "iad"
+
+[build]
+  dockerfile = "game/server/Dockerfile"
+
+[env]
+  SCALA_PORT = "8080"
+  # Browser origins that may open /ws. Add your own domain here if you use one.
+  ALLOWED_ORIGINS = "https://qayshp.github.io,https://gridclicker.freebuff.site,https://pixel-grid-3q91gr-preview.freebuff.site"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Rooms live in memory and tick every second, so this machine stays on.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "15s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

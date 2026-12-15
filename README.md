@@ -19,6 +19,17 @@ Players auto-move every second, but you can take the wheel at any time. Your goa
 
 Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over again.
 
+### Private rooms (multiplayer)
+
+When the page is built with a room server (see [Deployment](#deployment)), a plain visit opens a new private room and writes its code into the address bar, for example `?room=GAME42`.
+
+- Press **🔗 Copy invite link** and send the full link to your friends. Up to **8 players** share one board.
+- The first player in the room is the host and gets a **HOST** badge in the player list. Only the host sees **Reset**. If the host leaves for 60 seconds, the longest-connected player becomes host.
+- Static pages have no sign-in, so each browser tab joins with its own `Guest-XXXX` name (based on a random per-tab client id). Signed-in players keep their first name.
+- Refreshing or losing the connection keeps your body and score for **5 minutes**; the room bar shows **Reconnecting…** while the client retries in the background.
+- Rooms live in the server's memory. A server restart or deploy resets live rooms.
+- If no room server can be reached, a plain visit falls back to solo practice, including the saved-run prompt when a run exists. An invite link shows **Play solo** instead of switching silently, and a full room or a bad code shows an error with the same button. **Play solo** uses the same solo flow and offers any saved run.
+
 For inspecting a static build at a later state, solo practice accepts `?debugTick=662`, `?debugPoints=600` and `?debugAt=4,4`; the latest frame is exposed as `window.__pixelGridState` (JSON). These hooks only run in the local solo simulation.
 
 In solo practice the controls row adds **Pause** (or the P key) and a **1×/2×/3×** speed toggle, plus a sound on/off switch. Eating, hits and new waves play short synthesized blips, and hits flash the board red.
@@ -122,7 +133,7 @@ costs 50% more than the last, so there is always a next purchase.
 
 ## Reset
 
-The **⟳ Reset Game** button (below the leaderboard) resets all players' scores, combos, and upgrades, respawns food and monsters, resets the wave, and restarts the tick counter. A confirmation dialog appears before anything happens.
+The **⟳ Reset Game** button (below the leaderboard) resets all players' scores, combos, and upgrades, respawns food and monsters, resets the wave, and restarts the tick counter. A confirmation dialog appears before anything happens. In a private room only the host sees this button; the server rejects resets from other players.
 
 ---
 
@@ -131,7 +142,7 @@ The **⟳ Reset Game** button (below the leaderboard) resets all players' scores
 | Layer | Technology |
 |---|---|
 | Game client | Scala.js 1.18 + scalajs-dom |
-| Game server | Scala 3.3, http4s-ember, Cats Effect 3, WebSockets |
+| Game server | Scala 3.3, http4s-ember, Cats Effect 3, WebSockets; private rooms held in memory |
 | Shared simulation | Scala 3 `shared` module (waves, combos, upgrades) |
 | API server | Node.js + Express |
 | Auth | Replit Auth (OpenID Connect) — guest play needs no login |
@@ -163,6 +174,8 @@ cd game && sbt "client/fastLinkJS; server/compile"
 cd game && SCALA_PORT=9000 sbt "server/run"
 ```
 
+A local page opened through Vite creates a room and writes `?room=CODE` into the address bar. Open the copied invite link in a second browser window to join the same board. The room server logs joins, leaves, reconnects and host changes by room code and anonymous player id, never by IP.
+
 **Start the API server** (port 8080):
 ```bash
 PORT=8080 pnpm --filter @workspace/api-server dev
@@ -191,11 +204,20 @@ The shared rules and engine have a munit suite (`game/shared/src/test`). Run it 
 cd game && sbt sharedJVM/test
 ```
 
-GitHub Actions runs `sharedJVM/test`, compiles the client and server, builds the
-deployable static bundle with `deploy/sites/prepare.sh`, and runs a headless
-browser smoke suite against that bundle on every push and pull request
-(`.github/workflows/ci.yml`). Each gameplay change ships with rule-level tests,
-and the CI job is the gate for the branch.
+The room server has its own munit suite (`game/server/src/test`). It covers room codes, the 8-player cap, separate rooms, reconnect tokens, host transfer and host-only reset, heartbeat timeout, idle cleanup, rate limits and origin checks. A second suite opens real WebSocket clients against an embedded server and checks `Welcome`, `State`, `Error`, room isolation and `/healthz`. Run both with:
+
+```bash
+cd game && sbt server/test
+```
+
+Build the deployable server jar (used by the Fly.io pipeline) with:
+
+```bash
+cd game && sbt server/assembly
+# game/server/target/pixel-grid-server.jar
+```
+
+GitHub Actions runs `sharedJVM/test` and `server/test`, compiles the client and server, builds the deployable static bundle with `deploy/sites/prepare.sh`, and runs a headless browser smoke suite against that bundle on every push and pull request (`.github/workflows/ci.yml`). Each gameplay change ships with rule-level tests, and the CI job is the gate for the branch. The browser suite covers solo play; the room server flow is covered by the socket integration test.
 
 The browser suite drives the real solo build at phone (390×844) and desktop
 (1280×900) sizes: solo start, steering, keyboard and touch dash cooldowns, shop,
@@ -224,33 +246,77 @@ No server or database is required.
 
 ### Deployment
 
-- **Static solo build (GitHub Pages, from Actions):** after CI passes on
-  `main`, `.github/workflows/deploy-pages.yml` builds the tested commit with
-  `deploy/sites/prepare.sh` (it strips the source map Sites rejects) at
-  `BASE_PATH=/GridClickerGame/` and publishes
+- **Static client (GitHub Pages, from Actions):** after CI passes on `main`,
+  `.github/workflows/deploy-pages.yml` builds the tested commit with
+  `deploy/sites/prepare.sh` at `BASE_PATH=/GridClickerGame/` and publishes
   `artifacts/pixel-game/dist/public` to
   https://qayshp.github.io/GridClickerGame/. It only publishes when the tested
   commit is still the tip of `main`, so a failing or superseded build never
-  reaches the site. No repository secrets are needed. With a custom domain,
-  build with `BASE_PATH=/` instead. To republish without a new commit, re-run
-  the latest `Deploy to GitHub Pages` run from the Actions tab.
+  reaches the site. The workflow bakes the room server URL into the page: it
+  uses the repository variable `PIXEL_GRID_WS` when set, otherwise
+  `wss://<app>.fly.dev/ws` from `fly.toml` (or the `FLY_APP_NAME` variable).
+  If that server is not reachable, a plain visit still plays solo. With a
+  custom domain, build with `BASE_PATH=/` instead. To republish without a new
+  commit, re-run the latest `Deploy to GitHub Pages` run from the Actions tab.
+- **Room server (Fly.io, from Actions):** after CI passes on `main`,
+  `.github/workflows/deploy-fly.yml` builds `game/server/target/pixel-grid-server.jar`
+  with `sbt server/assembly` and runs `flyctl deploy --remote-only --ha=false`
+  against the existing Fly app named in `fly.toml`, using
+  `game/server/Dockerfile`. It deploys one always-on 256 MB machine in the
+  region set by `primary_region` (default `iad`). Rooms live in that process's
+  memory, so never scale this app above one machine; each deploy or restart
+  starts with empty rooms. Create the Fly app before the first deploy; the
+  workflow deploys an existing app and does not create one.
+- **Fly.io setup for this repository:**
+
+  The app `pixel-grid-rooms` is already created in the `personal` organization
+  (Qays Poonawala, region `iad`). `fly.toml` is the single source for the app
+  name, region and the Pages server URL (`wss://pixel-grid-rooms.fly.dev/ws`).
+  The connected Freebuff Fly plugin can create the app and read the account,
+  but Fly rejects token creation through it, so one secret must be added by
+  hand:
+
+  1. Create an app-scoped deploy token for the existing app:
+     `fly tokens create deploy -a pixel-grid-rooms -x 8760h` (or use the Tokens
+     page in the Fly dashboard). Copy the whole value, including the `FlyV1 `
+     prefix.
+  2. In GitHub, open **Settings → Secrets and variables → Actions** and add a
+     repository secret named `FLY_API_TOKEN` with that value.
+  3. Push to `main` (or re-run the latest `Deploy to Fly.io` and
+     `Deploy to GitHub Pages` runs from the Actions tab). The Fly workflow
+     skips with a notice while `FLY_API_TOKEN` is missing. Pages bakes the
+     server URL from `fly.toml`; until the first Fly deploy finishes, plain
+     visits play solo and invite links show the server error with **Play solo**.
+  4. Open `https://pixel-grid-rooms.fly.dev/healthz`; it returns JSON with
+     `status: "ok"`, `rooms`, `connections`, `players` and `tickLagMs`. Then
+     open the Pages site, copy an invite link, and join it from a second
+     browser.
+
+  If you use another Fly app or org, create the app on Fly first (dashboard,
+  Fly plugin, or `fly apps create <app> --org <org>`), change `app` and
+  `primary_region` in `fly.toml`, and add any custom web origin to
+  `ALLOWED_ORIGINS` in the `[env]` section. Optional repository variables
+  `FLY_APP_NAME` (deploy target) and `PIXEL_GRID_WS` (page server URL) override
+  the values from `fly.toml`; leave them unset to keep one source of truth.
+
+  The server needs no database for guest rooms. In-memory rooms use the
+  `/ws?room=CODE` WebSocket endpoint; Fly terminates TLS and the page uses
+  `wss://`.
 - **Freebuff Sites copy:** https://gridclicker.freebuff.site (preview:
   https://pixel-grid-3q91gr-preview.freebuff.site) serves the same bundle with
   the worker in `deploy/sites/`. Freebuff Sites has no CLI or token for GitHub
   Actions, so CI cannot update it: run `deploy/sites/prepare.sh` and republish
-  from a Freebuff chat with the Sites tools. Both hosts serve the static
-  build; it plays solo unless the page is built with a game server URL or
-  opened with `?ws=`.
+  from a Freebuff chat with the Sites tools. By default that bundle is
+  solo-only; set `PIXEL_GRID_WS=wss://<app>.fly.dev/ws` when running
+  `prepare.sh` to connect it to the Fly room server, and keep the Freebuff
+  Sites origin in `ALLOWED_ORIGINS`.
 - **Multiplayer plan:** [docs/multiplayer-plan.md](docs/multiplayer-plan.md)
-  covers rooms, reconnect, the protocol changes and the host choice.
-- **Connecting the static page to a separate game server:** append
-  `?ws=wss://your-host/ws` to the static URL. Without it the client uses the
-  page's own origin and falls back to solo practice when the socket fails.
-- **Full multiplayer:** run the Scala server on a container host that supports
-  long-lived WebSockets. Guest play needs no database; the Express API plus
-  PostgreSQL/OIDC are only needed for sign-in and saved progress. A small
-  always-on instance runs about $2–7/month (for example Fly.io 256–512 MB,
-  Render paid, or Railway); the static solo site above is free.
+  covers rooms, reconnect, the protocol and the host choice.
+- **Connecting the static page to a separate game server:** builds can bake in
+  `PIXEL_GRID_WS` (see `deploy/sites/prepare.sh`) or you can append
+  `?ws=wss://your-host/ws` to the page URL; `?ws=` wins over the baked-in URL
+  and also works on solo-only static builds. Add `&room=CODE` to join a
+  specific room. Without a server URL the page plays solo exactly as before.
 
 ## Hosting Costs
 

@@ -34,7 +34,10 @@ object Main:
   var wanderAnims: List[WanderAnim] = Nil
   var animating: Boolean            = false
   var myId: String  = ""
-  var ws: WebSocket = null
+  var roomClient: RoomClient = null
+  var roomBar: RoomBar = null
+  var hostId: String = ""
+  var roomCode: String = ""
   var soloSession: SoloSession = null
 
   /** Local hall of fame: the best runs finished on this browser. */
@@ -164,20 +167,39 @@ object Main:
     status: dom.Element
   ): Unit =
     val proto = if dom.window.location.protocol == "https:" then "wss:" else "ws:"
-    // `?ws=wss://host/ws` lets the static build talk to a separately hosted
-    // game server; without it the socket uses the page's own origin.
-    val params     = new dom.URLSearchParams(dom.window.location.search)
-    val wsOverride = Option(params.get("ws")).filter(u => u.startsWith("ws://") || u.startsWith("wss://"))
-    val wsUrl      = wsOverride.getOrElse(s"${proto}//${dom.window.location.host}/ws")
+    val params = new dom.URLSearchParams(dom.window.location.search)
 
-    // A static deployment flags itself as solo-only (see deploy/sites/prepare.sh),
-    // so the page starts the shared simulation in the browser immediately instead
-    // of attempting a WebSocket handshake that cannot succeed there. `?ws=` still
-    // opts back into a separately hosted server.
-    val soloFlag   = js.Dynamic.global.selectDynamic("__pixelGridSolo")
+    /** Accept only a non-empty ws:// or wss:// URL; RoomClient also catches parser errors. */
+    def wsUrl(raw: String): Option[String] =
+      val u = raw.trim
+      val ok =
+        (u.startsWith("ws://") && u.length > "ws://".length) ||
+          (u.startsWith("wss://") && u.length > "wss://".length)
+      if ok then Some(u) else None
+
+    def urlForRoom(code: String): String =
+      val p = new dom.URLSearchParams(dom.window.location.search)
+      p.set("room", code)
+      s"${dom.window.location.origin}${dom.window.location.pathname}?${p.toString()}${dom.window.location.hash}"
+
+    // `?ws=wss://host/ws` overrides the game server baked in at build time
+    // (`window.__pixelGridWs`); with neither, local dev uses the page's origin.
+    val wsOverride = Option(params.get("ws")).flatMap(wsUrl)
+    // Read both flags as properties of `window`: a missing global would throw
+    // a ReferenceError, while a missing window property is simply undefined.
+    val win            = dom.window.asInstanceOf[js.Dynamic]
+    val configuredFlag = win.selectDynamic("__pixelGridWs")
+    val configuredWs =
+      if js.isUndefined(configuredFlag) || configuredFlag == null then None
+      else wsUrl(configuredFlag.toString)
+
+    // A static build with no game server URL flags itself as solo-only (see
+    // deploy/sites/prepare.sh), so it starts the shared simulation in the
+    // browser immediately instead of attempting a handshake that cannot succeed.
+    val soloFlag   = win.selectDynamic("__pixelGridSolo")
     val staticSolo = wsOverride.isEmpty && !js.isUndefined(soloFlag) && soloFlag.asInstanceOf[Boolean]
-
-    var heartbeatTimer = 0
+    val serverUrl: Option[String] =
+      wsOverride.orElse(configuredWs).orElse(if staticSolo then None else Some(s"${proto}//${dom.window.location.host}/ws"))
 
     // Wire up the shop buttons
     val pfBtn = dom.document.getElementById("upgrade-pathfinder-btn")
@@ -274,7 +296,8 @@ object Main:
     val rstBtn = dom.document.getElementById("reset-btn")
     if rstBtn != null then
       rstBtn.addEventListener("click", (_: dom.Event) =>
-        if dom.window.confirm("Reset the game? All scores, upgrades, food, monsters and waves will be reset for everyone.") then
+        val allowed = roomClient == null || (myId.nonEmpty && hostId == myId)
+        if allowed && dom.window.confirm("Reset the game? All scores, upgrades, food, monsters and waves will be reset for everyone.") then
           recordRun()
           send(ClientMsg.Reset())
       )
@@ -419,9 +442,18 @@ object Main:
 
     var gotState = false
 
-    def applyState(raw: String): Unit =
+    /** Reset is always available in solo; in a room only the host may reset. */
+    def refreshResetVisibility(): Unit =
+      val el = dom.document.getElementById("reset-btn")
+      if el != null then
+        val btn = el.asInstanceOf[html.Button]
+        if soloSession != null then btn.style.display = ""
+        else if roomClient != null && myId.nonEmpty && hostId.nonEmpty then
+          btn.style.display = if hostId == myId then "" else "none"
+        else btn.style.display = "none"
+
+    def applyState(state: ServerState): Unit =
       gotState = true
-      val state      = read[ServerState](raw)
       val now        = dom.window.performance.now()
       val prevPoints = players.get(myId).map(_.points).getOrElse(-1)
       val newEats    = state.eaten.map(f => EatAnim(f.x, f.y, now))
@@ -475,8 +507,11 @@ object Main:
           dom.window.localStorage.setItem("pixelGridPrestige", me.prestige.toString)
       }
 
-      dom.window.asInstanceOf[js.Dynamic].updateDynamic("__pixelGridState")(raw)
+      dom.window.asInstanceOf[js.Dynamic].updateDynamic("__pixelGridState")(write(state))
+      if roomBar != null && roomClient != null then
+        roomBar.setCount(state.players.values.count(_.online))
       refreshDashButton()
+      refreshResetVisibility()
       renderFrame(ctx, canvas)
 
     var soloStarted = false
@@ -484,7 +519,12 @@ object Main:
       if !soloStarted then
         soloStarted = true
         if resumePrompt != null then resumePrompt.asInstanceOf[html.Div].style.display = "none"
-        if ws != null then try ws.close() catch case _: Throwable => ()
+        if roomClient != null then
+          roomClient.stop()
+          roomClient = null
+        if roomBar != null then roomBar.hide()
+        hostId = ""
+        roomCode = ""
         myId = "solo"
         // The preview board is not this run's previous frame: clear the score
         // baseline so starting or resuming does not read as a monster hit.
@@ -515,7 +555,7 @@ object Main:
         val onSave: String => Unit = raw => dom.window.localStorage.setItem(RUN_KEY, raw)
         soloSession = new SoloSession(
           playerName,
-          applyState,
+          raw => applyState(read[ServerState](raw)),
           storedPrestige,
           debugTick,
           debugPoints,
@@ -563,10 +603,32 @@ object Main:
       if soloSession != null then soloSession.saveNow()
     )
 
-    if staticSolo then
-      // Nothing is playable until a run starts: there is no auth endpoint on a
-      // static host and no game to reset, so keep run-only controls out of the
-      // resume prompt.
+    /**
+     * Enter solo practice from any state: static solo build, unreachable server
+     * fallback, or the Play solo button. Keeps the saved-run prompt behavior.
+     */
+    def enterSoloMode(): Unit =
+      if roomClient != null then
+        roomClient.stop()
+        roomClient = null
+      if roomBar != null then roomBar.hide()
+      hostId = ""
+      roomCode = ""
+      if resumePrompt != null then resumePrompt.asInstanceOf[html.Div].style.display = "none"
+      // Once solo is chosen, drop the room parameter so a refresh is a plain
+      // visit again (which falls back to solo if the server stays offline).
+      val soloParams = new dom.URLSearchParams(dom.window.location.search)
+      if soloParams.has("room") then
+        soloParams.delete("room")
+        val qs = soloParams.toString()
+        try
+          dom.window.history.replaceState(
+            null,
+            "",
+            s"${dom.window.location.pathname}${if qs.nonEmpty then s"?$qs" else ""}${dom.window.location.hash}"
+          )
+        catch case _: Throwable => ()
+      // Keep run-only controls out of the resume prompt.
       val promptLoginBtn = dom.document.getElementById("login-btn")
       if promptLoginBtn != null then promptLoginBtn.asInstanceOf[html.Anchor].style.display = "none"
       val promptResetBtn = dom.document.getElementById("reset-btn")
@@ -583,37 +645,96 @@ object Main:
       loadSavedRun() match
         case Some(snapshot) if !hasDebug => offerResume(snapshot)
         case _                           => startSolo()
+
+    if serverUrl.isEmpty then
+      // No game server is configured (static solo build).
+      enterSoloMode()
     else
-      ws = new WebSocket(wsUrl)
-
-      ws.onopen = (_: Event) =>
-        if soloSession != null then ws.close()
-        else
-          myId = if userId.nonEmpty then userId
-                 else s"p-${(js.Math.random() * 0xFFFFFFF).toInt.toHexString}"
-          send(ClientMsg.Join(playerName, myId, userId))
-          heartbeatTimer = dom.window.setInterval(() => send(ClientMsg.Heartbeat()), 30000)
-          val shopPanel = dom.document.getElementById("shop-panel")
-          if shopPanel != null then
-            shopPanel.asInstanceOf[html.Div].style.display = "block"
-
-      ws.onmessage = (e: MessageEvent) =>
-        if soloSession == null then applyState(e.data.toString)
-
-      ws.onclose = (_: Event) =>
-        if heartbeatTimer != 0 then dom.window.clearInterval(heartbeatTimer)
-        if !gotState then startSolo()
-        else status.textContent = "Disconnected. Refresh to reconnect."
-
-      ws.onerror = (_: Event) =>
-        if !gotState then startSolo()
-        else status.textContent = "Connection error."
-
-      // If the socket neither opens nor errors (blocked proxy), fall back to solo.
-      dom.window.setTimeout(
-        () => if !gotState && ws.readyState != WebSocket.OPEN then startSolo(),
-        4000
-      )
+      val rawRoom = Option(params.get("room")).map(RoomCode.normalize).filter(_.nonEmpty)
+      val hadRoom = rawRoom.nonEmpty
+      val chosen  = rawRoom.getOrElse(RoomCode.generate())
+      // The auto-generated code is written to the address bar only after the
+      // join succeeds, so an offline plain visit stays a plain visit on refresh.
+      roomCode = chosen
+      roomBar  = new RoomBar(() => enterSoloMode())
+      roomBar.show(chosen)
+      roomBar.setInviteUrl(urlForRoom(chosen))
+      roomBar.setStatus("Connecting…", "warn")
+      roomBar.showPlaySolo(false)
+      if resumePrompt != null then resumePrompt.asInstanceOf[html.Div].style.display = "none"
+      val resetBtn = dom.document.getElementById("reset-btn")
+      if resetBtn != null then resetBtn.asInstanceOf[html.Button].style.display = "none"
+      if !RoomCode.isValid(chosen) then
+        roomBar.setStatus("Invalid invite code", "err")
+        roomBar.showPlaySolo(true)
+        status.textContent = "That invite link has an invalid room code. Play solo or ask for a new link."
+      else
+        val storedPrestige = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
+          .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
+        val bar = roomBar
+        roomClient = new RoomClient(
+          serverUrl = serverUrl.get,
+          roomCode = chosen,
+          playerName = playerName,
+          userId = userId,
+          prestige = storedPrestige,
+          handlers = RoomHandlers(
+            onConnecting = () => {
+              if !gotState then bar.setStatus("Connecting…", "warn")
+            },
+            onReconnecting = (attempt) => {
+              bar.setStatus(if attempt <= 1 then "Reconnecting…" else s"Reconnecting… ($attempt)", "warn")
+            },
+            onWelcome = (w) => {
+              myId = w.youId
+              hostId = w.hostId
+              roomCode = w.room
+              if !hadRoom then
+                params.set("room", w.room)
+                dom.window.history.replaceState(
+                  null,
+                  "",
+                  s"${dom.window.location.pathname}?${params.toString()}${dom.window.location.hash}"
+                )
+              bar.show(w.room)
+              bar.setInviteUrl(urlForRoom(w.room))
+              bar.setStatus("Connected", "ok")
+              bar.showPlaySolo(false)
+              val shopPanel = dom.document.getElementById("shop-panel")
+              if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "block"
+              refreshResetVisibility()
+            },
+            onState = (state) => applyState(state),
+            onHostChanged = (newHost) => {
+              hostId = newHost
+              updateLeaderboard(players)
+              refreshResetVisibility()
+            },
+            onNotice = (err) => {
+              bar.setStatus(err.message, "warn")
+              status.textContent = err.message
+            },
+            onUnavailable = (message, neverConnected) => {
+              bar.setStatus(message, "err")
+              status.textContent = message
+              hostId = ""
+              refreshResetVisibility()
+              // A plain visit falls back to solo on its own; an invite link
+              // offers the button instead of switching silently.
+              if !hadRoom && neverConnected then enterSoloMode()
+              else bar.showPlaySolo(true)
+            },
+            onFatal = (err) => {
+              bar.setStatus(err.message, "err")
+              status.textContent = err.message
+              bar.showPlaySolo(true)
+              hostId = ""
+              myId = ""
+              refreshResetVisibility()
+            }
+          )
+        )
+        roomClient.start()
 
   def updateShopUI(me: Player): Unit =
     val items = List(
@@ -717,11 +838,12 @@ object Main:
         val swatchColor = if p.online then " style=\"background:" + escapeHtml(p.color) + "\"" else ""
         val swatch = s"""<span class="pl-swatch${if p.online then "" else " off"}"$swatchColor aria-hidden="true"></span>"""
         val you    = if p.id == myId then """<span class="pl-you">YOU</span>""" else ""
+        val host   = if hostId.nonEmpty && p.id == hostId then """<span class="pl-host">HOST</span>""" else ""
         val state  = if p.online then "online" else "away"
         val pres   = if p.prestige > 0 then s" · Prestige Lv ${p.prestige}" else ""
         val cls    = if p.id == myId then " you" else ""
         val here   = if p.id == myId then " aria-current=\"true\"" else ""
-        s"""<div class="pl-row$cls"$here>$swatch<span class="pl-who"><span class="pl-name">${escapeHtml(p.name)}$you</span><span class="pl-meta">$state$pres</span></span><span class="pl-score">${p.points}</span></div>"""
+        s"""<div class="pl-row$cls"$here>$swatch<span class="pl-who"><span class="pl-name">${escapeHtml(p.name)}$you$host</span><span class="pl-meta">$state$pres</span></span><span class="pl-score">${p.points}</span></div>"""
       }.mkString
       list.innerHTML = if rows.isEmpty then """<div class="pl-empty">No players yet.</div>""" else rows
     val count = dom.document.getElementById("players-count")
@@ -765,8 +887,7 @@ object Main:
 
   def send(msg: ClientMsg): Unit =
     if soloSession != null then soloSession.send(msg)
-    else if ws != null && ws.readyState == WebSocket.OPEN then
-      ws.send(write(msg))
+    else if roomClient != null then roomClient.send(msg)
 
   // ---------- animation loop ----------
 

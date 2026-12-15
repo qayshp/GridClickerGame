@@ -59,6 +59,9 @@ private case class ScheduledSave(
 
 class GameState(
   store:         PlayerStore,
+  // Room mode sends snapshots to the server's single room queue; the
+  // per-connection queues stay empty (they only mark live connections).
+  roomOnly:      Boolean,
   playersRef:    Ref[IO, Map[String, Player]],
   connsRef:      Ref[IO, Map[String, Queue[IO, Option[String]]]],
   connPlayersRef: Ref[IO, Map[String, ConnectionPlayer]],
@@ -75,29 +78,36 @@ class GameState(
 ):
   private val DIRS = Vector((0,-1),(0,1),(-1,0),(1,0))
 
-  private def broadcastCurrent(): IO[Unit] =
+  /** The full board snapshot that a browser renders. */
+  def currentState: IO[ServerState] =
     for
       ps       <- playersRef.get
       food     <- foodRef.get
       eaten    <- eatenRef.get
       wandered <- wanderRef.get
       monsters <- monstersRef.get
-            ticks    <- tickCountRef.get
+      ticks    <- tickCountRef.get
       stats    <- statsRef.get
       wave      = waveAt(ticks)
-      json      = write(ServerState(
-                    ps,
-                    food.map(p => FoodPos(p._1, p._2)).toList,
-                    eaten.map(p => FoodPos(p._1, p._2)),
-                    wandered.map(p => FoodPos(p._1, p._2)),
-                    monsters,
-                    ticks,
-                                        wave,
-                    modifierFor(wave),
-                    Objectives.forStats(stats.copy(wave = wave))
-                  ))
+    yield ServerState(
+      ps,
+      food.map(p => FoodPos(p._1, p._2)).toList,
+      eaten.map(p => FoodPos(p._1, p._2)),
+      wandered.map(p => FoodPos(p._1, p._2)),
+      monsters,
+      ticks,
+      wave,
+      modifierFor(wave),
+      Objectives.forStats(stats.copy(wave = wave))
+    )
+
+  private def broadcastCurrent(): IO[Unit] =
+    for
+      state <- currentState
+      json   = write(state)
       conns <- connsRef.get
-      _     <- conns.values.toList.parTraverse_(_.tryOffer(Some(json)).void)
+      queues = if roomOnly then conns.get("__room__").toList else conns.values.toList
+      _     <- queues.parTraverse_(_.tryOffer(Some(json)).void)
     yield ()
 
   def connect(connId: String): IO[Queue[IO, Option[String]]] =
@@ -136,7 +146,12 @@ class GameState(
         }
     }
 
-  def disconnect(connId: String): IO[Unit] =
+  /**
+   * Drop a connection. Signed-in players stay as away bodies. Set `keepGuests`
+   * for rooms so a guest body can return during the reconnect window; solo
+   * keeps the default of removing a guest at once.
+   */
+  def disconnect(connId: String, keepGuests: Boolean = false): IO[Unit] =
     IO.uncancelable { _ =>
       for
         queue <- connsRef.modify(conns => (conns - connId, conns.get(connId)))
@@ -166,6 +181,12 @@ class GameState(
                                                 player.copy(online = false)
                                               )
                                               (next, (true, Some((userId, player))))
+                                            case None if keepGuests =>
+                                              val next = players.updated(
+                                                connection.playerId,
+                                                player.copy(online = false)
+                                              )
+                                              (next, (true, None))
                                             case None =>
                                               (players - connection.playerId, (true, None))
                                     }
@@ -186,8 +207,16 @@ class GameState(
       yield ()
     }
 
+  /** Remove an offline body, for example after its reconnect window ends. */
+  def removePlayer(playerId: String): IO[Boolean] =
+    playersRef.modify { ps =>
+      ps.get(playerId) match
+        case Some(p) if !p.online => (ps - playerId, true)
+        case _                    => (ps, false)
+    }.flatTap(removed => if removed then broadcastCurrent() else IO.unit)
+
   def handle(connId: String, msg: ClientMsg): IO[Unit] = msg match
-    case ClientMsg.Join(name, clientId, userId, claimedPrestige) =>
+    case ClientMsg.Join(name, clientId, userId, claimedPrestige, _, _, _) =>
       val playerId = if userId.nonEmpty then userId
                      else if clientId.nonEmpty then clientId
                      else connId
@@ -859,7 +888,7 @@ class GameState(
     yield ()
 
 object GameState:
-  def make(store: PlayerStore): IO[GameState] =
+  def make(store: PlayerStore, roomOnly: Boolean = false): IO[GameState] =
     for
       players    <- Ref.of[IO, Map[String, Player]](Map.empty)
       conns      <- Ref.of[IO, Map[String, Queue[IO, Option[String]]]](Map.empty)
@@ -875,4 +904,4 @@ object GameState:
       tickCount  <- Ref.of[IO, Int](0)
       stats      <- Ref.of[IO, RunStats](RunStats())
       claimed    <- Ref.of[IO, Set[String]](Set.empty)
-    yield GameState(store, players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount, stats, claimed)
+    yield GameState(store, roomOnly, players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount, stats, claimed)

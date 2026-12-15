@@ -1,14 +1,14 @@
 # Multiplayer Plan
 
-Status: plan, not built. Date: 2026-12-15.
-Scope: real-time multiplayer for Pixel Grid on the existing Scala server.
+Status: first stage built. Date: 2026-12-15.
+Scope: real-time multiplayer for Pixel Grid on the JVM room server, with Fly.io for the server and GitHub Pages for the static client.
 
 ## 1. Goal
 
 Let 2 to 8 players share one board at one tick per second.
 
 - Players join through an invite link with a short room code, for example
-  `GRID42`.
+  `GAME42`.
 - Scores, shops, gifts and monsters are shared, as they are today.
 - A dropped player can return to the same run for five minutes.
 - The server is the only authority for state.
@@ -24,29 +24,44 @@ one player leaves.
 | Piece | Current state |
 |---|---|
 | Shared engine | `game/shared/.../GameState.scala` runs on the JVM and in the browser |
-| JVM server | `game/server/.../Server.scala`, http4s on `/ws`, one global board |
-| Protocol | `ClientMsg` in, full `ServerState` JSON out every tick |
-| Client | `Main.scala` connects to `/ws` or `?ws=`, falls back to solo |
-| Static hosts | GitHub Pages and FreeBuff Sites serve solo only |
-| Persistence | `PlayerStore` → local Express API + Postgres, optional and legacy |
+| JVM server | `game/server/.../Server.scala` serves `/ws?room=CODE` and `/healthz`; `RoomRegistry.scala` owns one `GameState` per room |
+| Protocol | `ClientMsg` in, `ServerMsg` envelope out (`Welcome`, `State`, `Error`, `HostChanged`) |
+| Client | `RoomClient.scala` + `RoomBar.scala` handle rooms, invite links, heartbeats and reconnect backoff; solo uses `SoloSession` |
+| Static hosts | GitHub Pages and FreeBuff Sites serve the bundle; solo works without a server, and Pages bakes in the Fly URL when configured |
+| Deployment | `game/server/Dockerfile`, `fly.toml`, `.github/workflows/deploy-fly.yml` and `deploy-pages.yml` |
+| Persistence | `PlayerStore` → local Express API + Postgres, optional and legacy; rooms currently use `PlayerStore.noop` |
 
 Measured today: one `ServerState` frame with 3 players, 20 pellets and 3
 monsters is **1.6 KB**. A player object is about 170 bytes, so 8 players is
 about 2.4 KB per frame. At 1 Hz this is far below the 16 KiB realtime message
 limit.
 
-Current gaps:
+Built in this stage:
 
-1. **One room for everyone.** All connections join the same map, so a stranger
-   can change your run.
-2. **Guests are removed on disconnect.** `GameState.disconnect` deletes a guest
-   body and marks a signed-in player `online = false` at once. The client never
-   reconnects, so a refresh loses a guest run.
-3. **No host.** Any client can `Reset` the whole board.
-4. **No room lifecycle.** The server never stops an idle board.
-5. **No input limit.** Any client can send unlimited messages.
-6. **No game URL.** The static sites cannot reach the server unless the link
-   carries `?ws=wss://...`.
+1. **Private rooms.** Every room has its own `GameState`, 6-character code
+   (`GAME42` style), 8-player cap, host and reconnect tokens. A 9th join gets
+   `RoomFull`.
+2. **Invite links.** A plain visit creates a room and writes `?room=CODE` into
+   the address bar. **🔗 Copy invite link** copies the full URL.
+3. **Reconnect.** The client keeps a token in `sessionStorage`; a guest body
+   stays away for 5 minutes and returns to the same position and score.
+4. **Host rules.** The first player is host, carries a **HOST** badge, and is
+   the only one who sees **Reset**. After 60 seconds away, the
+   longest-connected player becomes host and clients get `HostChanged`.
+5. **Guards.** Heartbeat timeout (30 s), rate limit (20 msg/s, burst 40, close
+   above 100/s), origin check, and idle room cleanup after 10 minutes without
+   connections.
+6. **Deployment pipelines.** CI tests the shared rules and room server; after
+   CI passes on `main`, one workflow builds and deploys the jar to Fly.io and
+   another builds and deploys the static client to GitHub Pages.
+
+The room flow was also checked locally in two headless Chromium pages against
+the fat jar: create and join by invite link, shared ticks and steering,
+host-only reset, copy invite link, refresh, reconnect after a server restart,
+and offline solo fallback. That browser check is not yet a committed CI test.
+
+Still open: a two-browser Playwright test in CI, a load test, the gift target
+picker, ping display, and saved progress across restarts.
 
 ## 3. Constraints
 
@@ -65,12 +80,12 @@ Current gaps:
 
 | Option | What it is | Cost | Main risk | Verdict |
 |---|---|---|---|---|
-| **A. JVM rooms** | Existing server plus a room registry on a small host | $2–7/month | Needs an always-on machine | **Recommended** |
+| **A. JVM rooms** | Existing server plus a room registry on a small host | $2–7/month | Needs an always-on machine | **Built** |
 | B. Browser host | One tab runs `GameState`; peers use the Sites realtime bus | $0 | Host must stay open; host can cheat | Demo only |
 | C. Worker ticks | Worker catches up the state on each message, stores it in D1 | $0 | No timer; write quota; races | Rejected |
 
-Decision: build **Option A**. Keep the browser-host idea as a free demo, not as
-ranked play.
+Decision: build **Option A** on Fly.io. Keep the browser-host idea as a free
+demo, not as ranked play.
 
 ## 5. Target architecture
 
@@ -80,200 +95,288 @@ Browser (Scala.js)                         GitHub Pages / FreeBuff Sites
   │
   │  WSS /ws?room=CODE
   ▼
-JVM game server (http4s + cats-effect)
+JVM game server on Fly.io (http4s + cats-effect)
   ├── RoomRegistry: code → Room
-  ├── One 1 Hz fiber advances every active room
-  ├── Reconnect tokens (in memory)
-  ├── Rate limiter per connection
-  └── /healthz + metrics
+  ├── One shared 1 Hz fiber advances every active room
+  ├── Reconnect tokens and away bodies (in memory)
+  ├── Per-connection rate limiter and heartbeat timeout
+  └── /healthz (rooms, connections, players, tickLagMs)
         │
-        └── optional Postgres (saved progress, M6)
+        └── optional Postgres (saved progress, later)
 ```
 
-- `RoomRegistry` owns `Map[String, RoomHandle]`, creates a room on first join,
-  and drops it after 10 minutes with no connections.
-- **One shared tick fiber** advances all rooms once per second. This is simpler
-  than one fiber per room and keeps clocks aligned. A room with no connections
-  is skipped. Shard later only if a single machine cannot keep up.
-- A room accepts at most 8 players. A 9th join gets `RoomFull`.
+- `RoomRegistry` owns `Map[String, Room]` under a mutex, creates a room on the
+  first valid join, and drops it after 10 minutes with no connections.
+- **One shared tick fiber** advances all rooms once per second. A room with no
+  connected player is skipped. Shard later only if a single machine cannot keep
+  up.
+- A room accepts at most 8 players. A 9th join gets `RoomFull` and the socket
+  closes.
 - Room codes are 4 to 8 upper-case letters or digits, minus look-alikes
-  (`0/O`, `1/I`). Example: `GRID42`.
+  (0/O, 1/I, L). For example `GAME42`. The client generates 6-character
+  codes from that alphabet.
 - The first connected player is the **host**. If the host leaves for 60 s, the
-  longest-connected player becomes host. `Welcome.hostId` tells every client.
+  longest-connected player becomes host. `Welcome.hostId` and
+  `HostChanged.hostId` tell every client.
 - Room state lives in memory. A deploy or crash resets live rooms. Say so in
-  the UI; do not promise saved rooms before M6.
+  the UI; do not promise saved rooms before persistence ships.
 
 ### Join flow (stage 1)
 
 Stage 1 uses invite links only. There is no public room and no code-entry box.
 
 1. The static build has an optional game-server URL, set at build time with
-   `PIXEL_GRID_WS=wss://host/ws`; `?ws=` overrides it.
+   `PIXEL_GRID_WS=wss://host/ws`; `?ws=` overrides it. Local dev uses the page
+   origin (Vite proxies `/ws` to the JVM server).
 2. With a server URL and no `?room=`, the client creates a random room code and
-   writes `?room=CODE` into the address bar with `history.replaceState`.
-3. The **Copy invite link** button copies the full URL.
-4. A visitor who opens an invite link joins that room.
-5. If the room is full, the client shows `RoomFull` and offers **Play solo**.
-6. With no server URL, the page starts solo exactly as today.
+   writes `?room=CODE` into the address bar with `history.replaceState` only
+   once the join succeeds. An offline plain visit therefore stays a plain visit
+   and keeps falling back to solo on refresh.
+3. The **Copy invite link** button copies the full URL with `?room=CODE`
+   (available as soon as the room code is created).
+4. A visitor who opens an invite link joins that room with the code in both the
+   query string and `Join.room`.
+5. If the room is full, invalid, or the version is wrong, the client shows the
+   server's error and offers **Play solo**.
+6. With no server URL, the page starts solo exactly as today. With a server URL
+   that cannot be reached (including a malformed `?ws=`), a plain visit falls
+   back to solo automatically and offers the saved-run prompt when a run exists;
+   an invite link shows **Play solo** unless the player explicitly chooses solo
+   earlier. **Play solo** uses the same solo entry path, including the saved-run
+   prompt, and clears `?room=` so a refresh is a plain visit again.
 
-## 6. Protocol changes
+## 6. Protocol
 
-Keep `ServerState` and the client `applyState` path. Add a thin envelope and a
-few messages, all `upickle` sealed traits with a `version` field.
+All messages are `upickle` sealed traits with a `$type` discriminator and a
+`version` field on `Join`/`Welcome` (`ProtocolVersion = 1`).
 
 Client → server:
 
 | Message | Fields | Notes |
 |---|---|---|
-| `Join` | `version`, `room`, `name`, `clientId`, `resumeToken`, `prestige` | `resumeToken` empty on first join |
-| `Dir` | `dx`, `dy` | Already exists; server normalises |
-| `Dash` | `dx`, `dy` | Already exists; server checks cooldown |
-| `BuyUpgrade` | `upgradeId` | Already exists; server checks cost and ownership |
-| `Prestige` | — | Already exists |
-| `Gift` | `targetId` | Change: the player picks a target, not the lowest score |
+| `Join` | `name`, `clientId`, `userId`, `prestige`, `room`, `resumeToken`, `version` | `userId`, `prestige`, `room`, `resumeToken`, `version` default so old callers and tests still compile; `resumeToken` empty on first join |
+| `Dir` | `dx`, `dy` | Server normalises to one axis step |
+| `Dash` | `dx`, `dy` | Server checks cooldown |
+| `BuyUpgrade` | `upgradeId` | Server checks cost and ownership |
+| `Prestige` | — | Server checks the cost |
+| `Gift` | `targetId` | Server checks online target, self-gift and cooldown |
 | `Heartbeat` | — | Every 10 s; server drops a silent socket after 30 s |
-| `Reset` | — | Host only in stage 1 |
+| `Reset` | — | Host only; others get `Error(NotHost)` |
 
 Server → client:
 
 | Message | Fields | Notes |
 |---|---|---|
-| `Welcome` | `version`, `youId`, `room`, `hostId`, `tickRate`, `resumeToken` | Sent once after join |
-| `State` | `state: ServerState` | Full snapshot at 1 Hz, unchanged shape |
-| `Error` | `code`, `message` | `RoomFull`, `BadRoom`, `RateLimited`, `NotHost` |
+| `Welcome` | `room`, `youId`, `hostId`, `tickRate`, `resumeToken`, `version` | Sent once after a join or reconnect, before any state |
+| `State` | `state: ServerState` | Full snapshot at 1 Hz; shape unchanged |
+| `Error` | `code`, `message` | `RoomFull`, `BadRoom`, `RateLimited`, `NotHost`, `VersionMismatch`, `BadMessage`, `NotJoined` |
+| `HostChanged` | `hostId` | Sent when the host left for 60 s and another player took over |
 
 Rules:
 
 - The server sends no state before a valid `Join`.
-- A token maps to `(room, playerId, expiry)` for 5 minutes. The client keeps it
-  in `sessionStorage`. A valid token returns the same body and position.
-- Signed-in players already use `userId` as a stable id; the token is still
-  useful to skip a spawn. Guests are identified by `clientId`.
+- A token maps to `(room, playerId)` in the room. While the player is connected
+  it does not expire; after a disconnect the body is kept away for 5 minutes.
+  A valid token returns the same body and position. Reconnecting issues a fresh
+  token and invalidates the old one.
+- Signed-in players use `userId` as a stable id; guests use `clientId` (128
+  random bits stored in `sessionStorage` for the tab) unless a valid resume
+  token overrides it. A static-page guest joins as `Guest-XXXX` (last four
+  characters of the client id) so tabs are distinguishable; signed-in players
+  keep their first name.
 - Keep full snapshots. Deltas are a later optimisation; 2.4 KB per second does
   not need them.
-- `version` lets an old client get `Error` instead of a parse crash.
+- `version` lets an old client get `Error(VersionMismatch)` and close instead of
+  a parse crash.
 
 ## 7. Server work
 
-1. **Room registry** (`RoomRegistry.scala`): `create`, `get`, `drop`, `count`.
-   Keep it pure so it is testable without sockets.
-2. **Rooms over `GameState`**: one instance per room. `GameApi` persistence can
-   stay per user for signed-in players.
-3. **Join path**: validate the code, enforce the cap, send `Welcome`, then
-   broadcast. Reject with a close code when full.
-4. **Reconnect**: token map `token → (room, playerId, expiry)`. On disconnect,
-   mark the player away and keep the body for 5 minutes, for guests too. On a
-   valid token, reattach and set `online = true`.
-5. **Idle GC**: the shared tick loop skips rooms with no connections; drop a
-   room after 10 minutes empty and log one line.
-6. **Rate limit**: 20 messages per second per connection, burst 40. Above that,
-   drop messages. Close the socket above 100 per second.
-7. **Reset policy**: host only. Return `Error(NotHost)` otherwise. A vote is
-   out of scope for stage 1.
-8. **Health and metrics**: add `/healthz` with room count, player count and
-   tick lag. Log joins, leaves, reconnects and resets with the room code, never
-   a name plus IP.
-9. **Origin check**: accept WebSocket upgrades only from the known Pages and
-   Sites origins, plus localhost in dev. Do not trust the `Host` header.
-10. **Build and test**: add `munit` to the `server` project in `game/build.sbt`
-    and a `server/test` suite. Package with `sbt-assembly` to one jar; add
-    `game/server/Dockerfile` (runtime `eclipse-temurin:21-jre`) and `fly.toml`.
+Implemented in `game/server`:
+
+1. **Room registry** (`RoomRegistry.scala`): `Room` owns a `GameState`, a mutex,
+   members, away bodies, tokens, host state and outbox queues; `RoomRegistry`
+   owns `getOrCreate`, `tickAll`, `housekeeping`, `health` and the background
+   loops. Pure decisions (code validation, rate window, origin policy) are
+   separate and tested without sockets.
+2. **Rooms over `GameState`**: one instance per room with
+   `PlayerStore.noop`. `GameState` gained `currentState`, `removePlayer` and a
+   `keepGuests` disconnect mode so away bodies survive.
+3. **Join path**: validates the code against both the query and `Join.room`,
+   enforces the 8-player cap, sends `Welcome` then the current `State`, then
+   subscribes the connection for broadcasts. Errors send `Error` and close the
+   socket. A second socket for the same player replaces the first (fast
+   refresh).
+4. **Reconnect**: tokens are random 32-character strings kept per room.
+   Disconnects keep the body as away for 5 minutes; housekeeping evicts expired
+   bodies and removes their tokens. Guests keep their score/position; signed-in
+   ids behave the same way.
+5. **Heartbeat timeout**: any allowed message updates `lastSeenMs`; silent
+   connections past 30 s are moved away and their outbox ends.
+6. **Host rules**: first player becomes host. If the host leaves, other players
+   keep playing; after 60 s the longest-connected connected player becomes host
+   and receives a `HostChanged` broadcast. Housekeeping promotes that player
+   before evicting an expired away host, so a host is never left unassigned
+   when the reconnect window ends. The host can leave and return, cancelling
+   the transfer. Resets are accepted only from the host's connection.
+7. **Rate limit**: `RateState` is a token bucket (20 msg/s, burst 40) plus a
+   one-second window that closes above 100 messages with
+   `Error(RateLimited)`.
+8. **Idle GC**: a room with no connections is skipped by the tick loop and
+   dropped 10 minutes after its last connection left. Joins and idle-room drops
+   take the same registry lock, so a join cannot land in a room that is dropped
+   from the registry at the same instant.
+9. **Health and logs**: `GET /healthz` returns
+   `{"status":"ok","rooms":N,"connections":N,"players":N,"tickLagMs":N}`. Logs
+   use room code and player/connection id, never a name plus IP.
+10. **Origin check**: WebSocket upgrades without an `Origin` header (CLI/tests)
+    pass. Browser origins must match `ALLOWED_ORIGINS`; defaults are the GitHub
+    Pages origin and the two FreeBuff Sites origins. Localhost origins are
+    allowed only when `ALLOWED_ORIGINS` is unset (local dev).
+11. **Build**: `sbt-assembly` produces `game/server/target/pixel-grid-server.jar`
+    with `Main-Class: game.server.Server`; `game/server/Dockerfile` runs it on
+    `eclipse-temurin:21-jre` with heap/metaspace flags tuned for 256 MB.
+
+Not in this stage: per-user persistence in rooms, Prometheus-style metrics,
+multi-region sharding.
 
 ## 8. Client work
 
-Put the new code in two files, not in `Main.scala` (already 1,353 lines):
+Implemented in two new files plus small hooks in `Main.scala`:
 
-- `RoomClient.scala`: socket, envelope decode, heartbeat, reconnect with
-  backoff 0.5, 1, 2, 4, 8 s, and the token store.
-- `RoomBar.scala`: room code, player count, host mark, connection state and the
-  **Copy invite link** button.
+- `RoomClient.scala`: opens `serverUrl?room=CODE`, sends `Join` with tab
+  `clientId`, a `Guest-XXXX` room name for static guests, and stored
+  `resumeToken`, sends `Heartbeat` every 10 s, decodes
+  `ServerMsg`, retries a lost connection with backoff 0.5, 1, 2, 4, 8 s (five
+  attempts), and stops on fatal errors. A second connection timeout (4 s)
+  catches blocked handshakes, and a failed `WebSocket` constructor (malformed
+  or blocked URL) is routed to the same unavailable/fallback path.
+- `RoomBar.scala`: room code, online count (`n/8`), connection state, **Copy
+  invite link** (Clipboard API with an `execCommand` fallback), and **Play
+  solo** on errors.
 
-`Main.scala` keeps the canvas, input, shop and render path. It calls
-`RoomClient` and `RoomBar` instead of owning the socket.
+`Main.scala` behaviour:
 
-Behaviour:
+- Static builds with no server URL keep the old solo flow and resume prompt.
+- A server URL (build-time `PIXEL_GRID_WS`, `?ws=`, or local dev origin) creates
+  or joins a room and writes/reads `?room=CODE`.
+- The room bar stays visible through reconnects; the last board stays on screen
+  and the bar says **Reconnecting…**.
+- A failed first connect on a plain visit enters solo automatically, with the
+  same saved-run prompt as a static solo build. An invite link or a room error
+  shows **Play solo**, which enters that same solo flow and removes `?room=`
+  from the address bar.
+- The auto-created room code is written to the address bar only after
+  `Welcome`, never before the join succeeds.
+- Reset is hidden for non-hosts and the server rejects their resets.
+- Player list marks the host with a **HOST** badge; host changes update it.
+- Pause and Speed stay solo-only.
 
-- Keep the last board on screen while reconnecting; show "Reconnecting…".
-- On a failed first connect, offer **Play solo** instead of switching silently.
-- Keep the solo fallback and the existing `?ws=` override.
-- Pause and Speed already appear only in solo; keep it that way.
-- Reset is visible in multiplayer and is server-wide today. Show it only when
-  `hostId == youId`; otherwise hide it.
-- Player list: mark the host and show ping on your own row.
-- Gift: choose a target from the player list. Keep the 5 → 8 trade and the
-  sender's 10-second cooldown.
-- Send `Dir` at most once per 100 ms, and once per key press, not on every
-  mouse move.
+Still open on the client: choosing a gift target from the player list (currently
+the lowest-scoring online teammate, as in solo), ping display, throttling `Dir`
+to once per 100 ms, and a dedicated browser test for two live tabs.
 
 ## 9. Fairness and safety
 
 - Server authority stays. The client never sends points, positions or purchases.
-- Accept only `-1`, `0`, `1` for a direction, and only on one axis.
-- Cap names at 12 characters (already) and escape them on render (already).
+- Accept only `-1`, `0`, `1` for a direction, and only on one axis (existing
+  `Rules.normalizeDir`).
+- Cap names at 12 characters (existing `GameState`/`Room.safeName` trims) and
+  escape them on render (existing).
 - Gift cannot target yourself, an away player, or repeat inside the sender's
-  cooldown (already).
-- No chat in stage 1. If added later, rate-limit, cap length, escape, and keep
-  logs free of message bodies.
+  cooldown (existing).
+- No chat in this stage.
 - Reset, rate limits and idle GC are specified once in §7. Do not repeat the
   rules elsewhere.
 
 ## 10. Deployment
 
-Recommended host: **Fly.io**, one 256 MB machine, one region close to players.
+Host: **Fly.io**, one 256 MB `shared-cpu-1x` machine in `iad` (change
+`primary_region` if needed). Rooms live in memory: `min_machines_running = 1`,
+`auto_stop_machines = "off"`, and the deploy workflow passes `--ha=false` so
+there is never a second machine splitting rooms. Fly terminates TLS; clients use
+`wss://`.
 
-- Set `SCALA_PORT=8080`, `min_machines_running = 1` and a `/healthz` check.
-  Scale-to-zero loses rooms.
-- Fly terminates TLS; the client uses `wss://`.
-- Cost: about $2.19/month at 256 MB inside the $5 allowance. 512 MB is about
-  $3.69/month. Render's free tier sleeps and loses rooms; paid Render is about
-  $7/month. Railway starts at $5/month.
-- Build Pages with `BASE_PATH=/GridClickerGame/`; build Sites with
-  `BASE_PATH=/`. Add `PIXEL_GRID_WS=wss://<app>.fly.dev/ws` to both builds so a
-  plain visit can create a room.
-- Add a CI job that runs the two-client integration test against the real
-  server. Deploy only from `main`, after CI passes, as Pages does today.
-- FreeBuff Sites realtime is not part of stage 1. M6 can use it for presence and
-  invites while the game loop stays on the JVM.
+Pipeline, all from GitHub Actions on `main` after CI passes:
+
+- **CI** (`.github/workflows/ci.yml`): runs `sbt "sharedJVM/test" "server/test"`,
+  compiles client and server, builds the static bundle, runs the solo browser
+  suite. No secrets needed.
+- **Deploy to Fly.io** (`.github/workflows/deploy-fly.yml`): triggered by
+  `workflow_run` of CI on `main`; checks CI tested the current tip of `main`
+  and that `FLY_API_TOKEN` exists (otherwise skips with a notice); builds
+  `server/assembly`; deploys with `flyctl deploy --remote-only --ha=false` to
+  the existing app named in `fly.toml`. The app `pixel-grid-rooms` exists in
+  the `personal` Fly org (region `iad`), and `fly.toml` is the single source for
+  the app name, region and Pages server URL. The remaining one-time step is
+  saving an app-scoped deploy token
+  (`fly tokens create deploy -a pixel-grid-rooms -x 8760h`) as repository
+  secret `FLY_API_TOKEN`. The connected Freebuff Fly plugin can create and read
+  the app, but Fly denied token creation through that connection. Create a new
+  app on Fly first if you rename it; the workflow does not create apps.
+- **Deploy to GitHub Pages** (`.github/workflows/deploy-pages.yml`): after CI
+  on `main`, builds with `BASE_PATH=/GridClickerGame/` and
+  `PIXEL_GRID_WS` set to the repository variable when present, otherwise
+  `wss://<app>.fly.dev/ws` from `fly.toml`/`FLY_APP_NAME`. Publishes
+  `artifacts/pixel-game/dist/public` to GitHub Pages. Optional repository
+  variables: `FLY_APP_NAME`, `PIXEL_GRID_WS`.
+- **FreeBuff Sites**: manual publish only (no CLI/token for Actions). Run
+  `PIXEL_GRID_WS=wss://<app>.fly.dev/ws bash deploy/sites/prepare.sh` before
+  publishing to connect it to the Fly server; without the variable the bundle
+  remains solo-only. Keep its origin in `ALLOWED_ORIGINS`.
+
+Cost: about $2.19/month at 256 MB inside the $5 free usage allowance. 512 MB is
+about $3.69/month. One machine only for in-memory rooms.
 
 ## 11. Milestones
 
-| Milestone | Work | Acceptance | Estimate |
-|---|---|---|---|
-| M0 | This plan, host choice | Plan reviewed | done |
-| M1 | Room registry, cap, `Welcome`, room URL, `/healthz` | Two rooms stay separate; a 9th player is refused | 2–3 days |
-| M2 | Reconnect tokens, heartbeat timeout, away state | Refresh rejoins the same body within 5 min | 1–2 days |
-| M3 | `RoomClient`, `RoomBar`, invite link, reconnect banner | Two browsers play one link; a dropped tab returns | 1–2 days |
-| M4 | Host reset, rate limits, idle GC, metrics | Spam cannot reset or freeze a room; idle room stops | 1–2 days |
-| M5 | Docker + Fly deploy, CI integration test, links on both hosts | Public URL plays with 2 players | 1 day |
-| M6 (optional) | Sites presence/invites, saved progress | Lobby shows rooms without polling | 2–3 days |
+| Milestone | Work | Status |
+|---|---|---|
+| M0 | Plan, host choice | done |
+| M1 | Room registry, cap, `Welcome`, room URL, `/healthz` | **built** — 12 registry tests + 2 socket tests |
+| M2 | Reconnect tokens, heartbeat timeout, away state | **built** — token/away/heartbeat tests pass |
+| M3 | `RoomClient`, `RoomBar`, invite link, reconnect banner | **built** (gift picker, ping, `Dir` throttle still open) |
+| M4 | Host reset, rate limits, idle GC, metrics | **built** server side — host transfer, rate limiter, idle GC, `/healthz` counters; no Prometheus metrics |
+| M5 | Docker + Fly deploy, CI integration test, links on both hosts | **prepared** — Dockerfile, `fly.toml`, Fly/Pages workflows, socket integration in CI; first live deploy waits for `FLY_API_TOKEN`; no load test yet |
+| M6 (optional) | Sites presence/invites, saved progress | not started |
 
 ## 12. Test plan
 
-- **Unit (munit, no sockets):** room code check, player cap, token expiry, idle
-  GC decision, rate-limit window, host transfer. Add `munit` to the server
-  project and run `sbt server/test` in CI.
-- **Integration (two clients):** start the server on a random port, open two
-  WebSockets, join one room, move and score, buy, gift, disconnect one,
-  reconnect, confirm the same id and position. Add a second room and confirm no
-  shared state.
-- **Browser E2E:** two Playwright contexts on the built page with `?ws=` to the
-  test server. Check the room bar, both players in the list, colours, gifts and
-  the reconnect banner. Keep the existing solo suite.
-- **Load:** 8 players for 10 minutes. Measure tick lag, frame size, memory and
-  message rate. Target: p95 tick lag under 200 ms, no dropped frames.
-- **Failure:** kill the server mid-run. The client must show a clear error and
-  offer solo, not freeze.
+Implemented now:
+
+- **Unit (munit, no sockets)** in `game/server/src/test/.../RoomRegistrySuite.scala`:
+  room code rules, envelope round-trip, room separation, 9th-player refusal,
+  token reconnect and expiry, host-only reset, host transfer after grace,
+  host reassignment before an away host is evicted, heartbeat timeout, idle
+  drop, rate limiter, origin policy.
+- **Socket integration** in `ServerSocketSuite.scala`: embedded Ember server on
+  a free port; two Java WebSocket clients join one room, a third joins another
+  room, `/healthz` reports counts; bad room, old `version`, full room and
+  unknown origin are rejected. Runs in CI via `sbt server/test`.
+- **Existing solo browser suite** (`e2e/pixel-grid.spec.ts`) still runs on the
+  static solo bundle in CI.
+
+Still to add:
+
+- **Two-browser E2E:** two Playwright contexts against a test server; room bar,
+  both players in the list, colours, gifts, refresh/reconnect banner.
+- **Load:** 8 players for 10 minutes; tick lag, frame size, memory, message
+  rate. Target p95 tick lag under 200 ms.
+- **Failure:** kill the server mid-run; client shows the reconnect/error state
+  and offers solo (implemented in client logic, needs a live browser check).
 
 ## 13. Risks
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| One machine restarts | Live rooms reset | Announce it; save only signed-in progress later |
+| One machine restarts or deploys | Live rooms reset | In-memory rooms announced; single machine; persistence later |
+| Two machines run | Same invite link lands on separate rooms | `--ha=false`, `--ha` never used, single-machine note |
 | A room is too quiet | Players leave | Invite link plus player count; no empty public room |
-| Tick drift under load | Movement lags | One shared loop, bounded queues, tick-lag metric |
-| Griefing by reset | Bad first game | Host-only reset and rate limits |
-| URL points at a dead server | Page looks broken | Reconnect banner, then **Play solo** |
+| Tick drift under load | Movement lags | One shared loop, bounded queues, `tickLagMs` health field |
+| Griefing by reset | Bad first game | Host-only reset plus rate limits |
+| URL points at a dead server | Page looks broken | Reconnect banner, solo fallback or **Play solo** |
 | Fly region too far | High latency | Pick one close region; add more later |
+| FreeBuff Sites origin not allowed | Sites build cannot connect | Keep origins in `ALLOWED_ORIGINS` |
+| Background tab throttles heartbeats | Brief away/reconnect | 5-minute token window returns same body |
 
 ## 14. Open questions
 
@@ -285,13 +388,9 @@ Recommended host: **Fly.io**, one 256 MB machine, one region close to players.
 ## 15. First three steps
 
 1. Add `RoomRegistry` and `?room=` handling, with unit tests for codes and caps.
+   — done.
 2. Add the `Welcome`/`Error` envelope, `hostId` and reconnect tokens, keeping
-   `ServerState` unchanged.
+   `ServerState` unchanged. — done.
 3. Add `RoomClient` and `RoomBar`, add a `Dockerfile` + `fly.toml`, deploy the
-   server, and set `PIXEL_GRID_WS` in both static builds.
-
-Files to touch: `game/server/.../Server.scala`, new `RoomRegistry.scala`,
-`game/shared/.../Protocol.scala`, new `game/client/.../RoomClient.scala` and
-`RoomBar.scala`, `game/client/.../Main.scala`, `game/build.sbt`, new
-`game/server/src/test`, `game/server/Dockerfile`, `fly.toml`,
-`deploy/sites/prepare.sh`, `.github/workflows/ci.yml` and `README.md`.
+   server, and set `PIXEL_GRID_WS` in both static builds. — code and workflows
+   done; first live deploy needs `FLY_API_TOKEN`.

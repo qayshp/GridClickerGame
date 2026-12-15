@@ -1,0 +1,22 @@
+# The Docker image only needs the fat jar built by `sbt server/assembly`.
+.git
+.github
+.agents
+node_modules
+artifacts
+docs
+e2e
+lib
+scripts
+game/client
+game/shared
+game/project
+game/build.sbt
+game/server/src
+game/server/target/scala-*
+game/server/target/streams
+game/server/target/test-classes
+game/server/target/classes
+game/server/.bsp
+*.md
+!game/server/Dockerfile

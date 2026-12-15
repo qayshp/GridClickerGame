@@ -24,9 +24,9 @@ jobs:
 
       - uses: sbt/setup-sbt@v1
 
-      - name: Test shared game rules
+      - name: Test shared game rules and room server
         working-directory: game
-        run: sbt -batch "sharedJVM/test"
+        run: sbt -batch "sharedJVM/test" "server/test"
 
       - name: Compile client and server
         working-directory: game
