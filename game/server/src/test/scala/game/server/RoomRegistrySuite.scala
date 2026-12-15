@@ -245,7 +245,7 @@ class RoomRegistrySuite extends FunSuite:
       ids               <- room.connectionIds
       away              <- room.awayPlayers
       framesA           <- drainAll(qa)
-    yield (ids, away, framesA.lastOption.flatten.isEmpty)).unsafeRunSync()
+    yield (ids, away, framesA.contains(None))).unsafeRunSync()
 
     assertEquals(ids, Set("conn-b"))
     assertEquals(away, Set("client-a"))
