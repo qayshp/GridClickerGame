@@ -353,11 +353,17 @@ Implemented now:
   timeout. Runs in CI via `sbt server/test`.
 - **Existing solo browser suite** (`e2e/pixel-grid.spec.ts`) still runs on the
   static solo bundle in CI.
+- **Live two-window check (15 Dec 2026):** a manual Playwright run against the
+  live GitHub Pages site and Fly room server passed room create, clipboard
+  invite copy, join, both players in the list, refresh and automatic
+  reconnect, and host reset. Results are in
+  [live-multiplayer-test.md](live-multiplayer-test.md).
 
 Still to add:
 
-- **Two-browser E2E:** two Playwright contexts against a test server; room bar,
-  both players in the list, colours, gifts, refresh/reconnect banner.
+- **Committed two-browser E2E in CI:** two Playwright contexts against a test
+  server; room bar, both players in the list, colours, gifts, refresh/reconnect
+  banner. The live ad-hoc check above passed; this is not yet automated in CI.
 - **Load:** 8 players for 10 minutes; tick lag, frame size, memory, message
   rate. Target p95 tick lag under 200 ms.
 - **Failure:** kill the server mid-run; client shows the reconnect/error state
