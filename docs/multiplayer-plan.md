@@ -305,14 +305,12 @@ Pipeline, all from GitHub Actions on `main` after CI passes:
   `workflow_run` of CI on `main`; checks CI tested the current tip of `main`
   and that `FLY_API_TOKEN` exists (otherwise skips with a notice); builds
   `server/assembly`; deploys with `flyctl deploy --remote-only --ha=false` to
-  the existing app named in `fly.toml`. The app `pixel-grid-rooms` exists in
+  the existing app named in `fly.toml`. The app `pixel-grid-rooms` is live in
   the `personal` Fly org (region `iad`), and `fly.toml` is the single source for
-  the app name, region and Pages server URL. The remaining one-time step is
-  saving an app-scoped deploy token
-  (`fly tokens create deploy -a pixel-grid-rooms -x 8760h`) as repository
-  secret `FLY_API_TOKEN`. The connected Freebuff Fly plugin can create and read
-  the app, but Fly denied token creation through that connection. Create a new
-  app on Fly first if you rename it; the workflow does not create apps.
+  the app name, region and Pages server URL. The repository secret
+  `FLY_API_TOKEN` holds an app-scoped deploy token (rotate with
+  `fly tokens create deploy -a pixel-grid-rooms -x 8760h`). Create a new app on
+  Fly first if you rename it; the workflow does not create apps.
 - **Deploy to GitHub Pages** (`.github/workflows/deploy-pages.yml`): after CI
   on `main`, builds with `BASE_PATH=/GridClickerGame/` and
   `PIXEL_GRID_WS` set to the repository variable when present, otherwise
@@ -332,11 +330,11 @@ about $3.69/month. One machine only for in-memory rooms.
 | Milestone | Work | Status |
 |---|---|---|
 | M0 | Plan, host choice | done |
-| M1 | Room registry, cap, `Welcome`, room URL, `/healthz` | **built** — 12 registry tests + 2 socket tests |
+| M1 | Room registry, cap, `Welcome`, room URL, `/healthz` | **built** — 13 registry tests + 3 socket tests |
 | M2 | Reconnect tokens, heartbeat timeout, away state | **built** — token/away/heartbeat tests pass |
 | M3 | `RoomClient`, `RoomBar`, invite link, reconnect banner | **built** (gift picker, ping, `Dir` throttle still open) |
 | M4 | Host reset, rate limits, idle GC, metrics | **built** server side — host transfer, rate limiter, idle GC, `/healthz` counters; no Prometheus metrics |
-| M5 | Docker + Fly deploy, CI integration test, links on both hosts | **prepared** — Dockerfile, `fly.toml`, Fly/Pages workflows, socket integration in CI; first live deploy waits for `FLY_API_TOKEN`; no load test yet |
+| M5 | Docker + Fly deploy, CI integration test, links on both hosts | **live** — Dockerfile, `fly.toml`, Fly/Pages workflows, socket integration in CI; Fly app and Pages site deployed; no load test yet |
 | M6 (optional) | Sites presence/invites, saved progress | not started |
 
 ## 12. Test plan
@@ -346,12 +344,13 @@ Implemented now:
 - **Unit (munit, no sockets)** in `game/server/src/test/.../RoomRegistrySuite.scala`:
   room code rules, envelope round-trip, room separation, 9th-player refusal,
   token reconnect and expiry, host-only reset, host transfer after grace,
-  host reassignment before an away host is evicted, heartbeat timeout, idle
-  drop, rate limiter, origin policy.
+  host reassignment before an away host is evicted, heartbeat timeout, full
+  outbox close, idle drop, rate limiter, origin policy.
 - **Socket integration** in `ServerSocketSuite.scala`: embedded Ember server on
   a free port; two Java WebSocket clients join one room, a third joins another
   room, `/healthz` reports counts; bad room, old `version`, full room and
-  unknown origin are rejected. Runs in CI via `sbt server/test`.
+  unknown origin are rejected; a silent socket closes after the heartbeat
+  timeout. Runs in CI via `sbt server/test`.
 - **Existing solo browser suite** (`e2e/pixel-grid.spec.ts`) still runs on the
   static solo bundle in CI.
 
@@ -392,5 +391,5 @@ Still to add:
 2. Add the `Welcome`/`Error` envelope, `hostId` and reconnect tokens, keeping
    `ServerState` unchanged. — done.
 3. Add `RoomClient` and `RoomBar`, add a `Dockerfile` + `fly.toml`, deploy the
-   server, and set `PIXEL_GRID_WS` in both static builds. — code and workflows
-   done; first live deploy needs `FLY_API_TOKEN`.
+   server, and set `PIXEL_GRID_WS` in both static builds. — done; Fly server
+   and Pages site are live.

@@ -71,8 +71,6 @@ final class Room private (
       case None => IO.unit
     }
 
-  private def offerClose(queue: Outbox): IO[Unit] = queue.tryOffer(None).void
-
   private def sendTo(connId: String, msg: ServerMsg): IO[Unit] =
     outboxesRef.get.flatMap(_.get(connId).traverse_(_.tryOffer(Some(write(msg))).void))
 
@@ -104,7 +102,7 @@ final class Room private (
       meta <- metaRef.get
       member = meta.members.find(_._2.connId == connId)
       removedOutbox <- outboxesRef.modify(m => (m - connId, m.get(connId)))
-      _ <- removedOutbox.traverse_(offerClose)
+      _ <- removedOutbox.traverse_(close)
       _ <- member match
         case None => IO.unit
         case Some((playerId, _)) =>
@@ -175,7 +173,7 @@ final class Room private (
                 _ <- meta.members.get(playerId).map(_.connId).filter(_ != connId) match
                   case Some(oldConn) =>
                     outboxesRef.modify(m => (m - oldConn, m.get(oldConn))).flatMap {
-                      case Some(q) => offerClose(q)
+                      case Some(q) => close(q)
                       case None    => IO.unit
                     }.flatTap(_ => game.disconnect(oldConn, keepGuests = true))
                   case None => IO.unit
@@ -268,6 +266,16 @@ final class Room private (
 
 object Room:
   type Outbox = Queue[IO, Option[String]]
+
+  /**
+   * Ask the socket writer to stop. If the bounded outbox is full, drop its
+   * oldest frames so the close marker always has room.
+   */
+  def close(outbox: Outbox): IO[Unit] =
+    outbox.tryOffer(None).flatMap {
+      case true  => IO.unit
+      case false => outbox.tryTake *> close(outbox)
+    }
 
   def safeName(raw: String): String =
     raw.take(12).trim match

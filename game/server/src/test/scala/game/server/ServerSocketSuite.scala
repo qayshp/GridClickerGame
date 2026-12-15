@@ -48,9 +48,9 @@ class ServerSocketSuite extends FunSuite:
     finally socket.close()
   }
 
-  private def serverResource: Resource[IO, TestServer] =
+  private def serverResource(settings: RoomSettings = RoomSettings()): Resource[IO, TestServer] =
     for
-      registry <- Resource.eval(RoomRegistry(settings = RoomSettings(), log = _ => IO.unit))
+      registry <- Resource.eval(RoomRegistry(settings = settings, log = _ => IO.unit))
       port     <- Resource.eval(freePort)
       cfg       = ServerSettings(port, Set("https://qayshp.github.io"), allowLocalOrigins = true)
       _ <- EmberServerBuilder.default[IO]
@@ -85,6 +85,13 @@ class ServerSocketSuite extends FunSuite:
       else IO.defer(await(inbox)(pf))
     }
 
+  private def awaitClosed(inbox: WsInbox): IO[String] =
+    IO.blocking(inbox.poll(5)).flatMap {
+      case Some(WsInbox.Closed) => IO.pure(WsInbox.Closed)
+      case Some(_)              => awaitClosed(inbox)
+      case None                 => IO.raiseError(new RuntimeException("socket stayed open"))
+    }
+
   private def close(client: WsClient): IO[Unit] =
     IO.blocking {
       try client.socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye").get(2, TimeUnit.SECONDS)
@@ -92,7 +99,7 @@ class ServerSocketSuite extends FunSuite:
     }.attempt.void
 
   test("two browsers join one room, a third room stays separate, and /healthz reports counts") {
-    val program = serverResource.use { server =>
+    val program = serverResource().use { server =>
       val port = server.port
       for
         connA      <- connect(port, "/ws?room=GAME42")
@@ -140,7 +147,7 @@ class ServerSocketSuite extends FunSuite:
   }
 
   test("the socket refuses bad rooms, old versions, full rooms and unknown origins") {
-    val program = serverResource.use { server =>
+    val program = serverResource().use { server =>
       val port = server.port
       val registry = server.registry
       for
@@ -171,4 +178,24 @@ class ServerSocketSuite extends FunSuite:
     assertEquals(badError.code, ErrorCodes.BadRoom)
     assertEquals(oldError.code, ErrorCodes.VersionMismatch)
     assert(rejected.isLeft, "an unknown browser origin must not open a socket")
+  }
+
+  test("a silent socket is closed after the heartbeat timeout") {
+    val settings = RoomSettings(heartbeatTimeoutMs = 100L)
+    val program = serverResource(settings).use { server =>
+      val port = server.port
+      for
+        conn   <- connect(port, "/ws?room=TEST99")
+        _      <- send(conn, ClientMsg.Join("Silent", "client-silent", "", 0, "TEST99"))
+        _      <- await(conn.inbox) { case w: ServerMsg.Welcome => w }
+        _      <- IO.sleep(scala.concurrent.duration.DurationInt(250).millis)
+        _      <- server.registry.housekeeping
+        closed <- awaitClosed(conn.inbox)
+        health <- server.registry.health
+      yield (closed, health.connections)
+    }
+
+    val (closed, connections) = program.unsafeRunSync()
+    assertEquals(closed, WsInbox.Closed)
+    assertEquals(connections, 0)
   }

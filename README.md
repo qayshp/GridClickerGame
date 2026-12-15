@@ -269,28 +269,24 @@ No server or database is required.
   workflow deploys an existing app and does not create one.
 - **Fly.io setup for this repository:**
 
-  The app `pixel-grid-rooms` is already created in the `personal` organization
-  (Qays Poonawala, region `iad`). `fly.toml` is the single source for the app
+  The app `pixel-grid-rooms` is deployed and live at
+  https://pixel-grid-rooms.fly.dev (one started 256 MB machine in `iad`, in the
+  `personal` organization). The repository secret `FLY_API_TOKEN` holds an
+  app-scoped deploy token, so every push to `main` that passes CI redeploys the
+  server and republishes Pages. `fly.toml` is the single source for the app
   name, region and the Pages server URL (`wss://pixel-grid-rooms.fly.dev/ws`).
-  The connected Freebuff Fly plugin can create the app and read the account,
-  but Fly rejects token creation through it, so one secret must be added by
-  hand:
 
-  1. Create an app-scoped deploy token for the existing app:
-     `fly tokens create deploy -a pixel-grid-rooms -x 8760h` (or use the Tokens
-     page in the Fly dashboard). Copy the whole value, including the `FlyV1 `
-     prefix.
-  2. In GitHub, open **Settings → Secrets and variables → Actions** and add a
-     repository secret named `FLY_API_TOKEN` with that value.
-  3. Push to `main` (or re-run the latest `Deploy to Fly.io` and
-     `Deploy to GitHub Pages` runs from the Actions tab). The Fly workflow
-     skips with a notice while `FLY_API_TOKEN` is missing. Pages bakes the
-     server URL from `fly.toml`; until the first Fly deploy finishes, plain
-     visits play solo and invite links show the server error with **Play solo**.
-  4. Open `https://pixel-grid-rooms.fly.dev/healthz`; it returns JSON with
-     `status: "ok"`, `rooms`, `connections`, `players` and `tickLagMs`. Then
-     open the Pages site, copy an invite link, and join it from a second
-     browser.
+  To rotate the token, create a new app-scoped deploy token with
+  `fly tokens create deploy -a pixel-grid-rooms -x 8760h` (or use the Tokens
+  page in the Fly dashboard) and replace the `FLY_API_TOKEN` repository secret
+  in **Settings → Secrets and variables → Actions**. The Fly workflow skips
+  with a notice if the secret is missing.
+
+  Open `https://pixel-grid-rooms.fly.dev/healthz` to check the server; it
+  returns JSON with `status: "ok"`, `rooms`, `connections`, `players` and
+  `tickLagMs`. The Pages site at https://qayshp.github.io/GridClickerGame/
+  connects to this server; copy an invite link and join it from a second
+  browser.
 
   If you use another Fly app or org, create the app on Fly first (dashboard,
   Fly plugin, or `fly apps create <app> --org <org>`), change `app` and

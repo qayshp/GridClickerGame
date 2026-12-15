@@ -66,14 +66,14 @@ object Server extends IOApp:
             joinedRoom <- Ref.of[IO, Option[Room]](None)
             response <- wsb
               .withOnClose(
-                joinedRoom.get.flatMap(_.traverse_(_.leave(connId))) *> outbox.tryOffer(None).void
+                joinedRoom.get.flatMap(_.traverse_(_.leave(connId))) *> Room.close(outbox)
               )
               .build(
                 send = Stream.fromQueueNoneTerminated(outbox).map(WebSocketFrame.Text(_)),
                 // End the send side when the browser side ends so the socket releases at once.
                 receive = frames =>
                   receiveLoop(registry, cfg, connId, roomParam, outbox, closed, rate, joinedRoom)(frames)
-                    .onFinalize(outbox.tryOffer(None).void)
+                    .onFinalize(Room.close(outbox))
               )
           yield response
 
@@ -104,7 +104,7 @@ object Server extends IOApp:
                 if decision.close then
                   closed.set(true) *>
                     sendError(outbox, ErrorCodes.RateLimited, "Too many messages. Connection closed.") *>
-                    outbox.tryOffer(None).void
+                    Room.close(outbox)
                 else if !decision.allow then IO.unit
                 else handleText(registry, connId, roomParam, outbox, joinedRoom, text)
             yield ()
@@ -126,7 +126,7 @@ object Server extends IOApp:
           joinedRoom.get.flatMap {
             case Some(_) => sendError(outbox, ErrorCodes.BadMessage, "Could not read message.")
             case None =>
-              sendError(outbox, ErrorCodes.BadMessage, "Could not read message.") *> outbox.tryOffer(None).void
+              sendError(outbox, ErrorCodes.BadMessage, "Could not read message.") *> Room.close(outbox)
           }
 
       case Right(ClientMsg.Join(name, clientId, userId, prestige, room, resumeToken, version)) =>
@@ -137,9 +137,9 @@ object Server extends IOApp:
             val code           = normalizedJoin.orElse(roomParam).getOrElse("")
             val mismatch       = roomParam.exists(rp => normalizedJoin.exists(_ != rp))
             if mismatch || !RoomCode.isValid(code) then
-              sendError(outbox, ErrorCodes.BadRoom, "Room code is not valid.") *> outbox.tryOffer(None).void
+              sendError(outbox, ErrorCodes.BadRoom, "Room code is not valid.") *> Room.close(outbox)
             else if version != ProtocolVersion then
-              sendError(outbox, ErrorCodes.VersionMismatch, "Update the page to join this server.") *> outbox.tryOffer(None).void
+              sendError(outbox, ErrorCodes.VersionMismatch, "Update the page to join this server.") *> Room.close(outbox)
             else
               for
                 joined <- registry.join(
@@ -151,7 +151,7 @@ object Server extends IOApp:
                 (target, result) = joined
                 _ <- result match
                        case Right(_)  => joinedRoom.set(Some(target))
-                       case Left(err) => sendError(outbox, err.code, err.message) *> outbox.tryOffer(None).void
+                       case Left(err) => sendError(outbox, err.code, err.message) *> Room.close(outbox)
               yield ()
         }
 

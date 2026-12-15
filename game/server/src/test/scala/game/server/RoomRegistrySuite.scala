@@ -228,7 +228,7 @@ class RoomRegistrySuite extends FunSuite:
     assert(!awayAfter.contains("client-host"))
   }
 
-  test("a silent connection is moved away and its socket closes") {
+  test("a silent connection is moved away and gets a close marker") {
     val settings = RoomSettings(heartbeatTimeoutMs = 30.seconds.toMillis)
     val (ids, away, closedA) = (for
       fx                <- newRegistry(settings)
@@ -250,6 +250,33 @@ class RoomRegistrySuite extends FunSuite:
     assertEquals(ids, Set("conn-b"))
     assertEquals(away, Set("client-a"))
     assert(closedA, "the silent socket should get a close signal")
+  }
+
+  test("a silent connection still gets a close signal when its outbox is full") {
+    val settings = RoomSettings(heartbeatTimeoutMs = 30.seconds.toMillis)
+    def fill(queue: Queue[IO, Option[String]]): IO[Unit] =
+      queue.tryOffer(Some("queued")).flatMap {
+        case true  => fill(queue)
+        case false => IO.unit
+      }
+    val (ids, away, closedA) = (for
+      fx       <- newRegistry(settings)
+      clock     = fx.clock
+      registry  = fx.registry
+      room     <- registry.getOrCreate("GAME42")
+      qa       <- outbox
+      _        <- room.join(qa, "conn-a", joinMsg("A", "client-a", "GAME42"))
+      _        <- clock.update(_ + 30.seconds.toMillis + 1)
+      _        <- fill(qa)
+      _        <- room.housekeeping
+      ids      <- room.connectionIds
+      away     <- room.awayPlayers
+      framesA  <- drainAll(qa)
+    yield (ids, away, framesA.contains(None))).unsafeRunSync()
+
+    assertEquals(ids, Set.empty[String])
+    assertEquals(away, Set("client-a"))
+    assert(closedA, "a full outbox must still receive a close signal")
   }
 
   test("an empty room is dropped after ten minutes without connections") {
