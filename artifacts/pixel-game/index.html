@@ -124,27 +124,42 @@
     #dash-btn { color: #ffe84d; border-color: #554411; }
     #dash-btn:not(:disabled) { color: #fff3a0; border-color: #b39b00; }
 
-    /* Shop panel */
+    /* Shop panel: a compact header, then only upgrades you can still buy. */
     #shop-panel {
       display: none;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      align-items: stretch;
-      gap: 4px;
       margin-top: 6px;
-      padding: 6px 8px;
       background: #0d0d1e;
       border: 1px solid #1e1e40;
       border-radius: 6px;
       flex-shrink: 0;
       width: 100%;
     }
-    .shop-label {
-      grid-column: 1 / -1;
-      font-size: 10px;
-      letter-spacing: 2px;
-      color: #4444aa;
-      text-transform: uppercase;
-      margin-bottom: 2px;
+    .shop-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 6px 10px;
+      background: transparent;
+      color: #d5d5f2;
+      border: 0;
+      border-radius: 6px;
+      font-family: 'Courier New', monospace;
+      font-size: clamp(11px, 2.2vw, 13px);
+      cursor: pointer;
+      text-align: left;
+    }
+    .shop-toggle:hover { color: #fff; }
+    .shop-caret { color: #7b8ff5; transition: transform 0.15s; }
+    .shop-toggle[aria-expanded="true"] .shop-caret { transform: rotate(90deg); }
+    .shop-count { margin-left: auto; color: #7fd6a4; font-size: 10px; letter-spacing: 1px; }
+    #shop-body { padding: 0 8px 8px; }
+    #shop-body[hidden] { display: none; }
+    #shop-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+      align-items: stretch;
+      gap: 4px;
     }
     .upgrade-btn {
       font-family: 'Courier New', monospace;
@@ -161,94 +176,91 @@
     }
     .upgrade-btn:hover:not(:disabled) { background: #1a1a44; }
     .upgrade-btn:disabled { cursor: default; opacity: 0.55; }
+    .upgrade-btn[data-state="ready"] { background: #15153a; }
     .btn-desc { display: block; font-size: 8px; opacity: 0.55; margin-top: 1px; }
-    .btn-owned { font-style: normal; opacity: 0.7; }
     .btn-need { font-size: 0.85em; opacity: 0.7; }
+    /* On phones the names and prices are enough; keep the descriptions for
+       wider screens and hover tooltips. */
+    @media (max-width: 480px) {
+      .btn-desc { display: none; }
+    }
+    .oc-level { color: #ffe84d; font-weight: bold; }
     #upgrade-pathfinder-btn { color: #ffe84d; border: 1px solid #665500; }
     #upgrade-pathfinder-btn:hover:not(:disabled) { border-color: #ffe84d; }
-    #upgrade-pathfinder-btn[data-state="owned"] { border-color: #ffe84d; opacity: 1; }
     #upgrade-sprint-btn { color: #ff6622; border: 1px solid #662200; }
     #upgrade-sprint-btn:hover:not(:disabled) { border-color: #ff6622; }
-    #upgrade-sprint-btn[data-state="owned"] { border-color: #ff6622; opacity: 1; }
     #upgrade-bounty-btn { color: #bb44ff; border: 1px solid #440077; }
     #upgrade-bounty-btn:hover:not(:disabled) { border-color: #bb44ff; }
-    #upgrade-bounty-btn[data-state="owned"] { border-color: #bb44ff; opacity: 1; }
     #upgrade-magnet-btn { color: #44ddff; border: 1px solid #005566; }
     #upgrade-magnet-btn:hover:not(:disabled) { border-color: #44ddff; }
-    #upgrade-magnet-btn[data-state="owned"] { border-color: #44ddff; opacity: 1; }
     #upgrade-aura-btn { color: #88ff88; border: 1px solid #005500; }
     #upgrade-aura-btn:hover:not(:disabled) { border-color: #88ff88; }
-    #upgrade-aura-btn[data-state="owned"] { border-color: #88ff88; opacity: 1; }
     #upgrade-repel-btn { color: #4488ff; border: 1px solid #002266; }
     #upgrade-repel-btn:hover:not(:disabled) { border-color: #4488ff; }
-    #upgrade-repel-btn[data-state="owned"] { border-color: #4488ff; opacity: 1; }
     #upgrade-blink-btn { color: #00ccee; border: 1px solid #004455; }
     #upgrade-blink-btn:hover:not(:disabled) { border-color: #00ccee; }
-    #upgrade-blink-btn[data-state="owned"] { border-color: #00ccee; opacity: 1; }
     #upgrade-ward-btn { color: #9fb4ff; border: 1px solid #223366; }
     #upgrade-ward-btn:hover:not(:disabled) { border-color: #9fb4ff; }
-    #upgrade-ward-btn[data-state="owned"] { border-color: #9fb4ff; opacity: 1; }
     #upgrade-feast-btn { color: #ff77aa; border: 1px solid #662244; }
     #upgrade-feast-btn:hover:not(:disabled) { border-color: #ff77aa; }
-    #upgrade-feast-btn[data-state="owned"] { border-color: #ff77aa; opacity: 1; }
     #upgrade-sprint2-btn { color: #ff8833; border: 1px solid #663311; }
     #upgrade-sprint2-btn:hover:not(:disabled) { border-color: #ff8833; }
-    #upgrade-sprint2-btn[data-state="owned"] { border-color: #ff8833; opacity: 1; }
     #upgrade-magnet2-btn { color: #66e8ff; border: 1px solid #116677; }
     #upgrade-magnet2-btn:hover:not(:disabled) { border-color: #66e8ff; }
-    #upgrade-magnet2-btn[data-state="owned"] { border-color: #66e8ff; opacity: 1; }
     #upgrade-ward2-btn { color: #c3d0ff; border: 1px solid #334477; }
     #upgrade-ward2-btn:hover:not(:disabled) { border-color: #c3d0ff; }
-    #upgrade-ward2-btn[data-state="owned"] { border-color: #c3d0ff; opacity: 1; }
     #upgrade-overclock-btn { color: #ffd166; border: 1px solid #665522; }
     #upgrade-overclock-btn:hover:not(:disabled) { border-color: #ffd166; }
-    #upgrade-overclock-btn[data-state="owned"] { border-color: #ffd166; opacity: 1; }
 
-    #reset-btn {
-      display: block;
+    /* Owned upgrades leave the grid and collect here as green check chips. */
+    .owned-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      margin-top: 8px;
+      padding-top: 6px;
+      border-top: 1px solid #1e1e40;
+    }
+    .owned-wrap[hidden] { display: none; }
+    .owned-label { font-size: 9px; letter-spacing: 2px; color: #3d8a5c; text-transform: uppercase; }
+    .owned-list { display: flex; flex-wrap: wrap; gap: 4px; }
+    .owned-chip {
+      font-size: 10px;
+      color: #9be8b8;
+      background: #0b1a12;
+      border: 1px solid #245c3a;
+      border-radius: 10px;
+      padding: 1px 8px;
+    }
+    .owned-chip::before { content: "✓ "; color: #55ff99; }
+
+    /* Run actions share one row instead of three full-width blocks. */
+    #actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
       width: 100%;
       margin-top: 10px;
-      padding: 7px 0;
-      background: #1a0a0a;
-      color: #ff5555;
-      border: 1px solid #552222;
-      border-radius: 4px;
-      font-family: monospace;
-      font-size: 12px;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
     }
+    .action-btn {
+      flex: 1 1 96px;
+      max-width: 260px;
+      padding: 6px 5px;
+      border-radius: 4px;
+      font-family: 'Courier New', monospace;
+      font-size: 10px;
+      cursor: pointer;
+      background: #0f0f2e;
+      color: #aaaadd;
+      border: 1px solid #23234a;
+    }
+    #reset-btn { background: #1a0a0a; color: #ff5555; border-color: #552222; }
     #reset-btn:hover { border-color: #ff5555; background: #2a0a0a; }
-
-    #prestige-btn {
-      display: block;
-      width: 100%;
-      margin-top: 6px;
-      padding: 6px 0;
-      background: #150a20;
-      color: #d99bff;
-      border: 1px solid #4a2266;
-      border-radius: 4px;
-      font-family: monospace;
-      font-size: 11px;
-      cursor: pointer;
-    }
+    #prestige-btn { background: #150a20; color: #d99bff; border-color: #4a2266; }
     #prestige-btn:hover:not(:disabled) { border-color: #d99bff; background: #221033; }
     #prestige-btn:disabled { opacity: 0.45; cursor: default; }
-
-    #gift-btn {
-      display: block;
-      width: 100%;
-      margin-top: 6px;
-      padding: 6px 0;
-      background: #0a1a14;
-      color: #66e0a0;
-      border: 1px solid #1f5540;
-      border-radius: 4px;
-      font-family: monospace;
-      font-size: 11px;
-      cursor: pointer;
-    }
+    #gift-btn { background: #0a1a14; color: #66e0a0; border-color: #1f5540; }
     #gift-btn:hover:not(:disabled) { border-color: #66e0a0; background: #10281e; }
     #gift-btn:disabled { opacity: 0.45; cursor: default; }
 
@@ -283,12 +295,20 @@
       padding: 2px 8px;
     }
     .lb-chip.lb-offline { color: #9a9ac0; border-color: #2a2a4a; }
-    .lb-dot { font-size: 8px; }
-    .lb-dot.on { color: #55ff99; }
-    .lb-dot.off { color: #55557a; }
+    .lb-chip.lb-offline .lb-dot { opacity: 0.4; }
+    .lb-chip.lb-mine { border-color: #ffe84d; background: #1d1a0c; box-shadow: 0 0 8px rgba(255, 232, 77, 0.25); }
+    .lb-dot { font-size: 9px; line-height: 1; }
     .lb-score { color: #ffe84d; margin-left: 2px; font-weight: bold; }
     .lb-offline .lb-score { color: #b8a060; }
-    .lb-you { color: #b9c4ff; font-size: 0.8em; font-weight: normal; }
+    .lb-you {
+      color: #0d0d12;
+      background: #ffe84d;
+      font-size: 9px;
+      font-weight: bold;
+      letter-spacing: 0.5px;
+      border-radius: 3px;
+      padding: 0 4px;
+    }
     .lb-hall { color: #ffd166; border-color: #554411; background: #141007; }
 
     /* Player list */
@@ -331,10 +351,24 @@
       border-top: 1px solid #1a1a34;
     }
     .pl-row:first-child { border-top: 0; }
-    .pl-row.you { background: #14142c; }
-    .pl-dot { font-size: 9px; }
-    .pl-dot.on { color: #55ff99; }
-    .pl-dot.off { color: #55557a; }
+    .pl-row.you {
+      background: #1b1b38;
+      box-shadow: inset 3px 0 0 #ffe84d;
+    }
+    /* Swatches use the same colour as the piece on the board. */
+    .pl-swatch {
+      display: block;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: #666688;
+    }
+    .pl-swatch.off { opacity: 0.35; }
+    .pl-row.you .pl-swatch {
+      border-color: #fff;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22), 0 0 8px rgba(255, 232, 77, 0.55);
+    }
     .pl-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
     .pl-name {
       color: #f4f4ff;
@@ -344,7 +378,19 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .pl-you { color: #a8b6ff; font-size: 10px; font-style: normal; margin-left: 4px; }
+    .pl-you {
+      display: inline-block;
+      color: #0d0d12;
+      background: #ffe84d;
+      font-size: 9px;
+      font-style: normal;
+      font-weight: bold;
+      letter-spacing: 0.5px;
+      border-radius: 3px;
+      padding: 1px 4px;
+      margin-left: 5px;
+      vertical-align: 1px;
+    }
     .pl-meta { color: #9090c8; font-size: 10px; }
     .pl-score { color: #ffe84d; font-size: 13px; font-weight: bold; }
     .pl-empty { padding: 8px 10px; color: #9090c8; font-size: 11px; }
@@ -416,22 +462,34 @@
     <button id="pause-btn" class="ctrl-btn" style="display:none">⏸ Pause</button>
     <button id="speed-btn" class="ctrl-btn" style="display:none">▶ 1×</button>
   </div>
-  <div id="shop-panel">
-    <span class="shop-label">Shop</span>
-    <button id="upgrade-pathfinder-btn" class="upgrade-btn" disabled>Pathfinder ★  —  5 pts</button>
-    <button id="upgrade-sprint-btn"     class="upgrade-btn" disabled>Sprint ⚡  —  15 pts</button>
-    <button id="upgrade-bounty-btn"     class="upgrade-btn" disabled>Bounty ✦  —  20 pts</button>
-    <button id="upgrade-magnet-btn"     class="upgrade-btn" disabled>Magnet ◆  —  25 pts</button>
-    <button id="upgrade-repel-btn"      class="upgrade-btn" disabled>Repel ⊗  —  30 pts</button>
-    <button id="upgrade-ward-btn"       class="upgrade-btn" disabled>Ward ▣  —  35 pts</button>
-    <button id="upgrade-aura-btn"       class="upgrade-btn" disabled>Aura ◉  —  40 pts</button>
-    <button id="upgrade-feast-btn"      class="upgrade-btn" disabled>Feast ✹  —  55 pts</button>
-    <button id="upgrade-blink-btn"      class="upgrade-btn" disabled>Blink ◈  —  60 pts</button>
-    <button id="upgrade-sprint2-btn"    class="upgrade-btn" disabled>Sprint II ⚡  —  75 pts</button>
-    <button id="upgrade-ward2-btn"      class="upgrade-btn" disabled>Ward II ▣  —  85 pts</button>
-    <button id="upgrade-magnet2-btn"    class="upgrade-btn" disabled>Magnet II ◆  —  90 pts</button>
-    <button id="upgrade-overclock-btn" class="upgrade-btn" disabled>Overclock ⟳  —  60 pts</button>
-  </div>
+  <section id="shop-panel" aria-label="Upgrades">
+    <button id="shop-toggle" class="shop-toggle" aria-expanded="true" aria-controls="shop-body">
+      <span class="shop-caret" aria-hidden="true">▸</span>
+      <span>Upgrades</span>
+      <span id="shop-count" class="shop-count" aria-live="polite">0/12 owned</span>
+    </button>
+    <div id="shop-body">
+      <div id="shop-grid">
+        <button id="upgrade-pathfinder-btn" class="upgrade-btn" disabled>Pathfinder ★  —  5 pts</button>
+        <button id="upgrade-sprint-btn"     class="upgrade-btn" disabled>Sprint ⚡  —  15 pts</button>
+        <button id="upgrade-bounty-btn"     class="upgrade-btn" disabled>Bounty ✦  —  20 pts</button>
+        <button id="upgrade-magnet-btn"     class="upgrade-btn" disabled>Magnet ◆  —  25 pts</button>
+        <button id="upgrade-repel-btn"      class="upgrade-btn" disabled>Repel ⊗  —  30 pts</button>
+        <button id="upgrade-ward-btn"       class="upgrade-btn" disabled>Ward ▣  —  35 pts</button>
+        <button id="upgrade-aura-btn"       class="upgrade-btn" disabled>Aura ◉  —  40 pts</button>
+        <button id="upgrade-feast-btn"      class="upgrade-btn" disabled>Feast ✹  —  55 pts</button>
+        <button id="upgrade-blink-btn"      class="upgrade-btn" disabled>Blink ◈  —  60 pts</button>
+        <button id="upgrade-sprint2-btn"    class="upgrade-btn" disabled>Sprint II ⚡  —  75 pts</button>
+        <button id="upgrade-ward2-btn"      class="upgrade-btn" disabled>Ward II ▣  —  85 pts</button>
+        <button id="upgrade-magnet2-btn"    class="upgrade-btn" disabled>Magnet II ◆  —  90 pts</button>
+        <button id="upgrade-overclock-btn"  class="upgrade-btn" disabled>Overclock ⟳  —  60 pts</button>
+      </div>
+      <div id="owned-wrap" class="owned-wrap" hidden>
+        <span class="owned-label">Owned</span>
+        <div id="owned-list" class="owned-list"></div>
+      </div>
+    </div>
+  </section>
   <div id="leaderboard"></div>
   <div id="players-view">
     <button id="players-btn" class="players-toggle" aria-expanded="false" aria-controls="player-list">
@@ -442,9 +500,11 @@
     <div id="player-list" hidden></div>
   </div>
   <div id="objectives"></div>
-  <button id="reset-btn">⟳ Reset Game</button>
-  <button id="prestige-btn" disabled>✦ Prestige</button>
-  <button id="gift-btn" disabled>🎁 Gift 5</button>
+  <div id="actions">
+    <button id="reset-btn" class="action-btn">⟳ Reset</button>
+    <button id="prestige-btn" class="action-btn" disabled>✦ Prestige</button>
+    <button id="gift-btn" class="action-btn" disabled>🎁 Gift</button>
+  </div>
   <footer>
     Steer with arrows/WASD, click or swipe &nbsp;·&nbsp;
     Space or Dash dashes &nbsp;·&nbsp;

@@ -423,6 +423,9 @@ class GameState(
                       val stepped  = player.copy(
                         x = tx,
                         y = ty,
+                        // Keep the last real step direction; a portal is not a direction.
+                        moveDx = if jump.isEmpty then dx else player.moveDx,
+                        moveDy = if jump.isEmpty then dy else player.moveDy,
                         lastPortalTick = if jump.isDefined then tick else player.lastPortalTick
                       )
                       val ateFood = food.contains((tx, ty))
@@ -558,18 +561,23 @@ class GameState(
                 val after = (1 to steps).foldLeft((m.x, m.y))((pos, _) => stepFrom(pos))
                 val moved = m.copy(x = after._1, y = after._2)
                 // Repel: push monster 1 step away from each nearby repeller (radius 3)
-                repellers.foldLeft(moved) { (mon, p) =>
+                val pushed = repellers.foldLeft(moved) { (mon, p) =>
                   val dist = Math.abs(p.x - mon.x) + Math.abs(p.y - mon.y)
                   if dist > 0 && dist <= 3 then
                     val rx = mon.x - p.x; val ry = mon.y - p.y
                     val (pdx, pdy) = if Math.abs(rx) >= Math.abs(ry) then (rx.sign, 0) else (0, ry.sign)
-                    val pushed = mon.copy(
+                    val next = mon.copy(
                       x = (mon.x + pdx).max(0).min(GRID_W - 1),
                       y = (mon.y + pdy).max(0).min(GRID_H - 1)
                     )
-                    if Rules.isWall(pushed.x, pushed.y) then mon else pushed
+                    if Rules.isWall(next.x, next.y) then mon else next
                   else mon
                 }
+                // Remember the net step so the renderer can point an arrow after it.
+                val ndx = pushed.x - m.x
+                val ndy = pushed.y - m.y
+                if ndx != 0 || ndy != 0 then pushed.copy(moveDx = ndx.sign, moveDy = ndy.sign)
+                else pushed
               }
            }
       // Damage (or blink) any player sharing a cell with a monster
@@ -728,6 +736,8 @@ class GameState(
                  lastDashTick = -1000,
                  lastPortalTick = -1000,
                  lastGiftTick = -1000,
+                 moveDx = 0,
+                 moveDy = 0,
                  x = nx,
                  y = ny
                )

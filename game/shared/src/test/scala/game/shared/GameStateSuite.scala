@@ -98,6 +98,21 @@ class GameStateSuite extends FunSuite:
 
     assertEquals(after.x, before.x + 1)
     assertEquals(after.y, before.y)
+    // The renderer follows this direction to point the player arrow.
+    assertEquals(after.moveDx, 1)
+    assertEquals(after.moveDy, 0)
+  }
+
+  test("pieces saved before direction tracking still load with a zero direction") {
+    val player = read[Player](
+      """{"id":"p","x":1,"y":2,"color":"#fff","name":"P","online":true,"points":0,"upgrades":[]}"""
+    )
+    val monster = read[Monster]("""{"x":3,"y":4,"kind":"grunt"}""")
+
+    assertEquals(player.moveDx, 0)
+    assertEquals(player.moveDy, 0)
+    assertEquals(monster.moveDx, 0)
+    assertEquals(monster.moveDy, 0)
   }
 
   test("dash moves several cells then waits for its cooldown") {

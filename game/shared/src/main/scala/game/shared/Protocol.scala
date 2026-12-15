@@ -22,7 +22,9 @@ case class Player(
   effects: Map[String, Int] = Map.empty,
   lastPortalTick: Int = -1000,
   prestige: Int = 0,
-  lastGiftTick: Int = -1000
+  lastGiftTick: Int = -1000,
+  moveDx: Int = 0,
+  moveDy: Int = 0
 ) derives ReadWriter
 
 sealed trait ClientMsg derives ReadWriter
@@ -46,7 +48,13 @@ case class Objective(
 ) derives ReadWriter
 
 case class FoodPos(x: Int, y: Int) derives ReadWriter
-case class Monster(x: Int, y: Int, kind: String = "grunt") derives ReadWriter
+case class Monster(
+  x: Int,
+  y: Int,
+  kind: String = "grunt",
+  moveDx: Int = 0,
+  moveDy: Int = 0
+) derives ReadWriter
 
 case class ServerState(
   players: Map[String, Player],

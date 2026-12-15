@@ -254,6 +254,23 @@ object Main:
           e.stopPropagation()
           togglePlayerList()
       )
+    def toggleShop(): Unit =
+      val btn = dom.document.getElementById("shop-toggle")
+      if btn != null then
+        val nextOpen = btn.getAttribute("aria-expanded") != "true"
+        btn.setAttribute("aria-expanded", nextOpen.toString)
+        val body = dom.document.getElementById("shop-body")
+        if body != null then
+          if nextOpen then body.removeAttribute("hidden") else body.setAttribute("hidden", "")
+    val shopBtn = dom.document.getElementById("shop-toggle")
+    if shopBtn != null then
+      shopBtn.addEventListener("click", (_: dom.Event) => toggleShop())
+      shopBtn.addEventListener("keydown", (e: dom.KeyboardEvent) =>
+        if e.key == " " then
+          e.preventDefault()
+          e.stopPropagation()
+          toggleShop()
+      )
     val rstBtn = dom.document.getElementById("reset-btn")
     if rstBtn != null then
       rstBtn.addEventListener("click", (_: dom.Event) =>
@@ -475,13 +492,13 @@ object Main:
         val loginBtn = dom.document.getElementById("login-btn")
         if loginBtn != null then loginBtn.asInstanceOf[html.Anchor].style.display = "none"
         val shopPanel = dom.document.getElementById("shop-panel")
-        if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "grid"
+        if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "block"
         val resetBtn = dom.document.getElementById("reset-btn")
-        if resetBtn != null then resetBtn.asInstanceOf[html.Button].style.display = "block"
+        if resetBtn != null then resetBtn.asInstanceOf[html.Button].style.display = ""
         val prestigeBtn = dom.document.getElementById("prestige-btn")
-        if prestigeBtn != null then prestigeBtn.asInstanceOf[html.Button].style.display = "block"
+        if prestigeBtn != null then prestigeBtn.asInstanceOf[html.Button].style.display = ""
         val giftBtn = dom.document.getElementById("gift-btn")
-        if giftBtn != null then giftBtn.asInstanceOf[html.Button].style.display = "block"
+        if giftBtn != null then giftBtn.asInstanceOf[html.Button].style.display = ""
         status.textContent = if resume.isDefined then "Resuming run…" else "Starting solo practice…"
         val storedPrestige = Option(dom.window.localStorage.getItem("pixelGridPrestige"))
           .flatMap(s => scala.util.Try(s.toInt).toOption).getOrElse(0)
@@ -578,7 +595,7 @@ object Main:
           heartbeatTimer = dom.window.setInterval(() => send(ClientMsg.Heartbeat()), 30000)
           val shopPanel = dom.document.getElementById("shop-panel")
           if shopPanel != null then
-            shopPanel.asInstanceOf[html.Div].style.display = "grid"
+            shopPanel.asInstanceOf[html.Div].style.display = "block"
 
       ws.onmessage = (e: MessageEvent) =>
         if soloSession == null then applyState(e.data.toString)
@@ -599,45 +616,75 @@ object Main:
       )
 
   def updateShopUI(me: Player): Unit =
-    def setBtn(id: String, label: String, desc: String, cost: Int, upgradeId: String): Unit =
-      val el = dom.document.getElementById(id)
-      if el == null then return
-      val b = el.asInstanceOf[html.Button]
-      val d = s"""<span class="btn-desc">$desc</span>"""
-      if me.upgrades.contains(upgradeId) then
-        b.innerHTML = s"""$label &nbsp;<span class="btn-owned">(owned)</span>$d"""
-        b.disabled = true
-        b.setAttribute("data-state", "owned")
-      else if me.points >= cost then
-        b.innerHTML = s"$label &mdash; $cost pts$d"
-        b.disabled = false
-        b.setAttribute("data-state", "")
-      else
-        b.innerHTML = s"""$label &mdash; $cost pts &nbsp;<span class="btn-need">need ${cost - me.points} more</span>$d"""
-        b.disabled = true
-        b.setAttribute("data-state", "")
+    val items = List(
+      ("upgrade-pathfinder-btn", "pathfinder", "Pathfinder ★",  "Moves toward nearest food",             Rules.UPGRADE_COSTS("pathfinder")),
+      ("upgrade-sprint-btn",     "sprint",     "Sprint ⚡",     "2 squares/tick, eats both",              Rules.UPGRADE_COSTS("sprint")),
+      ("upgrade-bounty-btn",     "bounty",     "Bounty ✦",     "Doubles the value of every pellet",      Rules.UPGRADE_COSTS("bounty")),
+      ("upgrade-magnet-btn",     "magnet",     "Magnet ◆",     "Pulls a pellet 1 step closer/tick",      Rules.UPGRADE_COSTS("magnet")),
+      ("upgrade-repel-btn",      "repel",      "Repel ⊗",      "Pushes monsters away within 3 squares",  Rules.UPGRADE_COSTS("repel")),
+      ("upgrade-ward-btn",       "ward",       "Ward ▣",       "Monster hits cost 2 instead of 5",       Rules.UPGRADE_COSTS("ward")),
+      ("upgrade-aura-btn",       "aura",       "Aura ◉",       "Auto-eats adjacent food after moving",   Rules.UPGRADE_COSTS("aura")),
+      ("upgrade-feast-btn",      "feast",      "Feast ✹",      "Food is worth 50% more",                 Rules.UPGRADE_COSTS("feast")),
+      ("upgrade-blink-btn",      "blink",      "Blink ◈",      "Teleport away instead of taking damage", Rules.UPGRADE_COSTS("blink")),
+      ("upgrade-sprint2-btn",    "sprint2",    "Sprint II ⚡",  "Moves 3 squares per tick",               Rules.UPGRADE_COSTS("sprint2")),
+      ("upgrade-ward2-btn",      "ward2",      "Ward II ▣",    "Monster hits cost 1 point",              Rules.UPGRADE_COSTS("ward2")),
+      ("upgrade-magnet2-btn",    "magnet2",    "Magnet II ◆",  "Pulls two pellets closer each tick",     Rules.UPGRADE_COSTS("magnet2"))
+    )
 
-    setBtn("upgrade-pathfinder-btn", "Pathfinder ★", "Moves toward nearest food",             Rules.UPGRADE_COSTS("pathfinder"), "pathfinder")
-    setBtn("upgrade-sprint-btn",     "Sprint ⚡",    "2 squares/tick, eats both",              Rules.UPGRADE_COSTS("sprint"),     "sprint")
-    setBtn("upgrade-bounty-btn",     "Bounty ✦",    "Doubles the value of every pellet",      Rules.UPGRADE_COSTS("bounty"),     "bounty")
-    setBtn("upgrade-magnet-btn",     "Magnet ◆",    "Pulls a pellet 1 step closer/tick",      Rules.UPGRADE_COSTS("magnet"),     "magnet")
-    setBtn("upgrade-aura-btn",       "Aura ◉",      "Auto-eats adjacent food after moving",   Rules.UPGRADE_COSTS("aura"),       "aura")
-    setBtn("upgrade-repel-btn",      "Repel ⊗",     "Pushes monsters away within 3 squares",  Rules.UPGRADE_COSTS("repel"),      "repel")
-    setBtn("upgrade-blink-btn",      "Blink ◈",     "Teleport away instead of taking damage", Rules.UPGRADE_COSTS("blink"),      "blink")
-    setBtn("upgrade-ward-btn",       "Ward ▣",      "Monster hits cost 2 instead of 5",       Rules.UPGRADE_COSTS("ward"),       "ward")
-    setBtn("upgrade-feast-btn",      "Feast ✹",     "Food is worth 50% more",                 Rules.UPGRADE_COSTS("feast"),      "feast")
-    setBtn("upgrade-sprint2-btn",    "Sprint II ⚡", "Moves 3 squares per tick",               Rules.UPGRADE_COSTS("sprint2"),    "sprint2")
-    setBtn("upgrade-ward2-btn",      "Ward II ▣",   "Monster hits cost 1 point",              Rules.UPGRADE_COSTS("ward2"),      "ward2")
-    setBtn("upgrade-magnet2-btn",    "Magnet II ◆", "Pulls two pellets closer each tick",     Rules.UPGRADE_COSTS("magnet2"),    "magnet2")
+    // Bought upgrades leave the grid entirely. A button with a price is always
+    // something you can still buy; bought items live in the green Owned strip.
+    val ownedChips = scala.collection.mutable.ListBuffer.empty[String]
+    var ownedCount = 0
+    items.foreach { case (btnId, upgradeId, label, desc, cost) =>
+      val el = dom.document.getElementById(btnId)
+      if el != null then
+        val b = el.asInstanceOf[html.Button]
+        if me.upgrades.contains(upgradeId) then
+          ownedCount += 1
+          val hadFocus = dom.document.activeElement == b
+          b.style.display = "none"
+          b.disabled = true
+          b.setAttribute("data-state", "owned")
+          ownedChips += s"""<span class="owned-chip" title="$desc">$label</span>"""
+          // Do not drop focus on the floor when the bought button disappears.
+          if hadFocus then
+            val toggle = dom.document.getElementById("shop-toggle")
+            if toggle != null then toggle.asInstanceOf[html.Button].focus()
+        else
+          b.style.display = ""
+          b.title = desc
+          val d = s"""<span class="btn-desc">$desc</span>"""
+          if me.points >= cost then
+            b.innerHTML = s"$label &mdash; $cost pts$d"
+            b.disabled = false
+            b.setAttribute("data-state", "ready")
+          else
+            b.innerHTML = s"""$label &mdash; $cost pts &nbsp;<span class="btn-need">need ${cost - me.points} more</span>$d"""
+            b.disabled = true
+            b.setAttribute("data-state", "short")
+    }
 
     // Repeatable endgame upgrade: cost rises 50% each level, +1 point per pellet per level.
     val oc = dom.document.getElementById("upgrade-overclock-btn")
     if oc != null then
       val b        = oc.asInstanceOf[html.Button]
       val ocCost   = Rules.overclockCost(me.overclock)
-      b.innerHTML  = s"""Overclock ⟳ &mdash; $ocCost pts &nbsp;<span class="btn-owned">Lv ${me.overclock}</span><span class="btn-desc">+1 point per pellet at every level (cost rises 50%)</span>"""
+      b.style.display = ""
+      b.innerHTML  = s"""Overclock ⟳ &mdash; $ocCost pts &nbsp;<span class="oc-level">Lv ${me.overclock}</span><span class="btn-desc">Repeatable: +1 point per pellet at every level</span>"""
       b.disabled   = me.points < ocCost
-      b.setAttribute("data-state", if me.overclock > 0 then "owned" else "")
+      b.setAttribute("data-state", if me.points >= ocCost then "ready" else "short")
+
+    val count = dom.document.getElementById("shop-count")
+    if count != null then count.textContent = s"$ownedCount/${items.size} owned"
+    val wrap = dom.document.getElementById("owned-wrap")
+    val list = dom.document.getElementById("owned-list")
+    if wrap != null && list != null then
+      if ownedChips.isEmpty then
+        wrap.setAttribute("hidden", "")
+        list.innerHTML = ""
+      else
+        wrap.removeAttribute("hidden")
+        list.innerHTML = ownedChips.mkString
 
   def escapeHtml(s: String): String =
     s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
@@ -650,9 +697,10 @@ object Main:
       else a.points > b.points
     }
     val chips = sorted.map { p =>
-      val you  = if p.id == myId then """ <span class="lb-you">(you)</span>""" else ""
-      val dot  = if p.online then """<span class="lb-dot on">●</span>""" else """<span class="lb-dot off">○</span>"""
-      val cls  = if p.online then "" else " lb-offline"
+      val you  = if p.id == myId then """ <span class="lb-you">YOU</span>""" else ""
+      val dotColor = if p.online then p.color else "#666688"
+      val dot  = s"""<span class="lb-dot" style="color:${escapeHtml(dotColor)}">●</span>"""
+      val cls  = (if p.online then "" else " lb-offline") + (if p.id == myId then " lb-mine" else "")
       s"""<span class="lb-chip$cls">$dot ${escapeHtml(p.name)}$you <span class="lb-score">${p.points}</span></span>"""
     }.mkString
     val best = hall.take(3).map { e =>
@@ -665,12 +713,15 @@ object Main:
     val list = dom.document.getElementById("player-list")
     if list != null then
       val rows = sorted.map { p =>
-        val dot   = if p.online then """<span class="pl-dot on">●</span>""" else """<span class="pl-dot off">○</span>"""
-        val you   = if p.id == myId then """<span class="pl-you">you</span>""" else ""
-        val state = if p.online then "online" else "away"
-        val pres  = if p.prestige > 0 then s" · Prestige Lv ${p.prestige}" else ""
-        val cls   = if p.id == myId then " you" else ""
-        s"""<div class="pl-row$cls">$dot<span class="pl-who"><span class="pl-name">${escapeHtml(p.name)}$you</span><span class="pl-meta">$state$pres</span></span><span class="pl-score">${p.points}</span></div>"""
+        // Away pieces are grey on the board, so their swatch is grey too.
+        val swatchColor = if p.online then " style=\"background:" + escapeHtml(p.color) + "\"" else ""
+        val swatch = s"""<span class="pl-swatch${if p.online then "" else " off"}"$swatchColor aria-hidden="true"></span>"""
+        val you    = if p.id == myId then """<span class="pl-you">YOU</span>""" else ""
+        val state  = if p.online then "online" else "away"
+        val pres   = if p.prestige > 0 then s" · Prestige Lv ${p.prestige}" else ""
+        val cls    = if p.id == myId then " you" else ""
+        val here   = if p.id == myId then " aria-current=\"true\"" else ""
+        s"""<div class="pl-row$cls"$here>$swatch<span class="pl-who"><span class="pl-name">${escapeHtml(p.name)}$you</span><span class="pl-meta">$state$pres</span></span><span class="pl-score">${p.points}</span></div>"""
       }.mkString
       list.innerHTML = if rows.isEmpty then """<div class="pl-empty">No players yet.</div>""" else rows
     val count = dom.document.getElementById("players-count")
@@ -682,10 +733,12 @@ object Main:
     val b = el.asInstanceOf[html.Button]
     players.values.filter(p => p.online && p.id != myId).toList.sortBy(_.points).headOption match
       case Some(target) =>
-        b.textContent = s"🎁 Gift 5 → ${target.name} (+${Rules.GIFT_VALUE})"
+        b.textContent = s"🎁 ${Rules.GIFT_COST}→${Rules.GIFT_VALUE} · ${target.name}"
+        b.title       = s"Send ${Rules.GIFT_COST} points; ${target.name} gets ${Rules.GIFT_VALUE}."
         b.disabled = me.points < Rules.GIFT_COST
       case None =>
         b.textContent = "🎁 Gift — no one to gift"
+        b.title       = ""
         b.disabled = true
 
   def updatePrestigeUI(me: Player): Unit =
@@ -694,8 +747,8 @@ object Main:
     val b    = el.asInstanceOf[html.Button]
     val can  = me.points >= Rules.PRESTIGE_COST
     b.innerHTML =
-      if can then s"✦ Prestige now — reset run, +15% pellets forever (Lv ${me.prestige} → ${me.prestige + 1})"
-      else s"✦ Prestige — ${Rules.PRESTIGE_COST - me.points} more pts (Lv ${me.prestige})"
+      if can then s"✦ Prestige ready · Lv ${me.prestige}"
+      else s"✦ Prestige · ${Rules.PRESTIGE_COST - me.points} more"
     b.disabled = !can
 
   def updateObjectives(objs: List[Objective]): Unit =
@@ -923,6 +976,51 @@ object Main:
     ctx.beginPath(); ctx.arc(px + c / 2.0, py + c / 2.0, (c * 0.10).max(1.5), 0, 2 * Math.PI); ctx.fill()
     ctx.restore()
 
+  /** Filled triangle on the leading edge: where the last step went. */
+  def drawDirArrow(
+    ctx: CanvasRenderingContext2D,
+    px: Int,
+    py: Int,
+    c: Int,
+    dx: Int,
+    dy: Int,
+    color: String
+  ): Unit =
+    if (dx == 0 && dy == 0) || c < 8 then return
+    val small = c < 16
+    val cx    = px + c / 2.0
+    val cy    = py + c / 2.0
+    // Small phone cells need a bigger solid fill; a thick outline would eat it.
+    val edge  = c / 2.0 - (if small then 0.5 else Math.max(1.0, c * 0.08))
+    val len   = if small then Math.max(5.0, c * 0.50) else Math.max(4.0, c * 0.38)
+    val half  = if small then Math.max(2.5, c * 0.22) else Math.max(2.0, c * 0.19)
+    val tipX  = cx + dx * edge
+    val tipY  = cy + dy * edge
+    val baseX = cx + dx * (edge - len)
+    val baseY = cy + dy * (edge - len)
+    val perpX = if dy != 0 then half else 0.0
+    val perpY = if dx != 0 then half else 0.0
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(tipX, tipY)
+    ctx.lineTo(baseX + perpX, baseY + perpY)
+    ctx.lineTo(baseX - perpX, baseY - perpY)
+    ctx.closePath()
+    ctx.fillStyle   = color
+    ctx.lineJoin    = "round"
+    if small then
+      // A soft dark halo gives contrast without shrinking the visible fill.
+      ctx.shadowColor = "rgba(0,0,0,0.95)"
+      ctx.shadowBlur  = 2
+      ctx.fill()
+    else
+      ctx.strokeStyle = "rgba(0,0,0,0.9)"
+      ctx.lineWidth   = Math.max(1.0, c * 0.06)
+      ctx.shadowBlur  = 0
+      ctx.fill()
+      ctx.stroke()
+    ctx.restore()
+
   def drawMonster(ctx: CanvasRenderingContext2D, m: Monster, c: Int): Unit =
     val mx  = m.x * c
     val my  = m.y * c
@@ -967,6 +1065,10 @@ object Main:
     val ey = my + pad + bh * 2 / 5
     ctx.fillRect(mx + pad + bw / 4 - ew / 2, ey, ew, ew)
     ctx.fillRect(mx + pad + bw * 3 / 4 - ew / 2, ey, ew, ew)
+
+    // Face the way the monster last walked, even when it jumps two cells.
+    ctx.shadowBlur = 0
+    drawDirArrow(ctx, mx, my, c, m.moveDx, m.moveDy, "#ffffff")
 
     ctx.restore()
 
@@ -1102,7 +1204,7 @@ object Main:
     if p.online && Rules.isFever(p.combo) then
       ctx.shadowColor = "#ff8800"; ctx.shadowBlur = 18
     else if isMe && p.online then
-      ctx.shadowColor = p.color; ctx.shadowBlur = 10
+      ctx.shadowColor = "#ffe84d"; ctx.shadowBlur = 18
     else ctx.shadowBlur = 0
 
     // Body
@@ -1126,6 +1228,42 @@ object Main:
       ctx.strokeRect(px + 1, py + 1, c - 2, c - 2)
 
     ctx.shadowBlur = 0
+
+    // Active-player brackets: white arms with a gold halo outside the cell,
+    // so your piece is the easiest one to find on a busy board.
+    if isMe && p.online then
+      val arm = Math.max(3.0, c * 0.25)
+      val out = Math.max(2.0, c * 0.10)
+      // Clamp to the canvas so the frame stays visible on an edge cell.
+      val left   = Math.max(0.75, px - out)
+      val top    = Math.max(0.75, py - out)
+      val right  = Math.min(w - 0.75, px + c + out)
+      val bottom = Math.min(h - 0.75, py + c + out)
+      ctx.save()
+      ctx.strokeStyle = "#ffffff"
+      ctx.lineWidth   = Math.max(1.5, c * 0.07)
+      ctx.lineJoin    = "miter"
+      ctx.shadowColor = "#ffe84d"
+      ctx.shadowBlur  = 9
+      ctx.beginPath()
+      ctx.moveTo(left, py + arm)
+      ctx.lineTo(left, top)
+      ctx.lineTo(px + arm, top)
+      ctx.moveTo(px + c - arm, top)
+      ctx.lineTo(right, top)
+      ctx.lineTo(right, py + arm)
+      ctx.moveTo(right, py + c - arm)
+      ctx.lineTo(right, bottom)
+      ctx.lineTo(px + c - arm, bottom)
+      ctx.moveTo(px + arm, bottom)
+      ctx.lineTo(left, bottom)
+      ctx.lineTo(left, py + c - arm)
+      ctx.stroke()
+      ctx.restore()
+
+    // Direction arrow: the last step the player took, so multi-cell moves read at once.
+    // Gold on your own white border; white for everyone else.
+    if p.online then drawDirArrow(ctx, px, py, c, p.moveDx, p.moveDy, if isMe then "#ffe84d" else "#ffffff")
 
     // Corner badges
     val hasMg = p.upgrades.contains("magnet")

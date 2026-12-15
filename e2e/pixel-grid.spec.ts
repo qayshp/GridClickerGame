@@ -4,20 +4,25 @@ type Player = {
   id: string;
   x: number;
   y: number;
+  color: string;
   points?: number;
   prestige?: number;
   steerDx?: number;
   steerDy?: number;
   lastDashTick?: number;
   upgrades?: string[];
+  moveDx?: number;
+  moveDy?: number;
 };
+
+type Monster = { x: number; y: number; kind?: string; moveDx?: number; moveDy?: number };
 
 type GameState = {
   tick: number;
   wave?: number;
   modifier?: string;
   players: Record<string, Player>;
-  monsters: unknown[];
+  monsters: Monster[];
 };
 
 const gameState = (page: Page) =>
@@ -94,6 +99,10 @@ test("dash moves several cells and starts its cooldown", async ({ page }) => {
 
   const after = soloPlayer(await gameState(page));
   expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeGreaterThan(1);
+  // The dash records its direction for the arrow on the player. uPickle omits
+  // zero values, so a missing component means zero.
+  expect(after.moveDx).toBe(1);
+  expect(after.moveDy ?? 0).toBe(0);
   await shot(page, "dash");
 });
 
@@ -137,7 +146,10 @@ test("a refresh offers the autosaved run and restores it", async ({ page }) => {
   const pathfinder = page.locator("#upgrade-pathfinder-btn");
   await expect(pathfinder).toBeEnabled();
   await pathfinder.click();
-  await expect(pathfinder).toContainText(/owned/i);
+  // A bought upgrade leaves the shop grid and moves to the green Owned strip.
+  await expect(pathfinder).toBeHidden();
+  await expect(page.locator("#owned-list")).toContainText("Pathfinder");
+  await expect(page.locator("#shop-count")).toHaveText("1/12 owned");
 
   // Every command and tick autosaves, so the upgrade must already be in storage.
   await expect
@@ -213,6 +225,25 @@ test("the player list shows every player and their score", async ({ page }) => {
   await expect(list).toContainText("Nova");
   await expect(list).toContainText("Rex");
   await expect(page.locator("#players-count")).toHaveText("3");
+
+  // Every row swatch uses the same colour as that player's piece on the board.
+  const state = await gameState(page);
+  const toRgb = (hex: string) => {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+  };
+  const expectedColors = Object.values(state.players).map((p) => toRgb(p.color)).sort();
+  const shownColors = (
+    await list.locator(".pl-swatch").evaluateAll((els) =>
+      els.map((el) => getComputedStyle(el).backgroundColor)
+    )
+  ).sort();
+  expect(shownColors).toEqual(expectedColors);
+
+  // The active player has a non-colour marker too, so colour is not the only cue.
+  await expect(list.locator(".pl-row.you")).toHaveAttribute("aria-current", "true");
+  await expect(list.locator(".pl-row.you .pl-you")).toHaveText("YOU");
+  await expect(page.locator("#leaderboard .lb-mine")).toContainText("YOU");
   await shot(page, "player-list");
 
   await page.click("#players-btn");
@@ -231,9 +262,27 @@ test("shop purchase and prestige update the run", async ({ page }) => {
   const pathfinder = page.locator("#upgrade-pathfinder-btn");
   await expect(pathfinder).toBeEnabled();
   await pathfinder.click();
-  await expect(pathfinder).toContainText(/owned/i);
-  await expect(pathfinder).toBeDisabled();
+  // The bought item leaves the grid, so it cannot look buyable when credits rise.
+  await expect(pathfinder).toBeHidden();
+  await expect(page.locator("#owned-list")).toContainText("Pathfinder");
+  await expect(page.locator("#shop-count")).toHaveText("1/12 owned");
   await shot(page, "shop");
+
+  // The header collapses the whole shop, grid and owned strip together.
+  await expect(page.locator("#shop-body")).toBeVisible();
+  await page.click("#shop-toggle");
+  await expect(page.locator("#shop-body")).toBeHidden();
+  await page.click("#shop-toggle");
+  await expect(page.locator("#shop-body")).toBeVisible();
+
+  // Space on the shop header toggles once and does not dash.
+  await page.locator("#shop-toggle").focus();
+  const dashBefore = soloPlayer(await gameState(page)).lastDashTick ?? -1000;
+  await page.keyboard.press("Space");
+  await expect(page.locator("#shop-body")).toBeHidden();
+  expect(soloPlayer(await gameState(page)).lastDashTick ?? -1000).toBe(dashBefore);
+  await page.keyboard.press("Space");
+  await expect(page.locator("#shop-body")).toBeVisible();
 
   const prestige = page.locator("#prestige-btn");
   await expect(prestige).toBeEnabled();
@@ -243,6 +292,9 @@ test("shop purchase and prestige update the run", async ({ page }) => {
   await expect.poll(async () => soloPlayer(await gameState(page)).prestige ?? 0).toBe(1);
   expect(soloPlayer(await gameState(page)).points ?? 0).toBeLessThan(100);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("pixelGridPrestige"))).toBe("1");
+  // Prestige clears upgrades: the item returns to the shop and the strip empties.
+  await expect(pathfinder).toBeVisible();
+  await expect(page.locator("#shop-count")).toHaveText("0/12 owned");
   await shot(page, "prestige");
 });
 
@@ -256,6 +308,9 @@ test("fog wave limits vision and respects the monster cap", async ({ page }) => 
   const state = await gameState(page);
   expect(state.modifier).toBe("fog");
   expect(state.monsters).toHaveLength(8);
+  // Every monster carries a movement direction for its arrow. uPickle leaves
+  // out zero values, so a missing component means zero.
+  expect(state.monsters.every((m) => [-1, 0, 1].includes(m.moveDx ?? 0) && [-1, 0, 1].includes(m.moveDy ?? 0))).toBe(true);
   await shot(page, "fog");
 });
 
