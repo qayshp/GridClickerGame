@@ -1,5 +1,7 @@
 # Multiplayer Plan
 
+See [status](status.md) for verification. Provider limits and prices below are historical design inputs, not current guarantees.
+
 Status: first stage built. Date: 2026-12-15.
 Scope: real-time multiplayer for Pixel Grid on the JVM room server, with Fly.io for the server and GitHub Pages for the static client.
 
@@ -31,7 +33,7 @@ one player leaves.
 | Deployment | `game/server/Dockerfile`, `fly.toml`, `.github/workflows/deploy-fly.yml` and `deploy-pages.yml` |
 | Persistence | `PlayerStore` → local Express API + Postgres, optional and legacy; rooms currently use `PlayerStore.noop` |
 
-Measured today: one `ServerState` frame with 3 players, 20 pellets and 3
+Reported during planning (revision unspecified): one `ServerState` frame with 3 players, 20 pellets and 3
 monsters is **1.6 KB**. A player object is about 170 bytes, so 8 players is
 about 2.4 KB per frame. At 1 Hz this is far below the 16 KiB realtime message
 limit.
@@ -277,7 +279,8 @@ to once per 100 ms, and a dedicated browser test for two live tabs.
 
 ## 9. Fairness and safety
 
-- Server authority stays. The client never sends points, positions or purchases.
+- Server authority stays. Clients request purchases. The server checks costs and applies changes.
+  Join identity and initial prestige are client inputs, not authenticated claims.
 - Accept only `-1`, `0`, `1` for a direction, and only on one axis (existing
   `Rules.normalizeDir`).
 - Cap names at 12 characters (existing `GameState`/`Room.safeName` trims) and
@@ -292,8 +295,8 @@ to once per 100 ms, and a dedicated browser test for two live tabs.
 
 Host: **Fly.io**, one 256 MB `shared-cpu-1x` machine in `iad` (change
 `primary_region` if needed). Rooms live in memory: `min_machines_running = 1`,
-`auto_stop_machines = "off"`, and the deploy workflow passes `--ha=false` so
-there is never a second machine splitting rooms. Fly terminates TLS; clients use
+`auto_stop_machines = "off"`, and the deploy workflow passes `--ha=false` to
+avoid splitting rooms. Verify machine count after deployment. Fly terminates TLS; clients use
 `wss://`.
 
 Pipeline, all from GitHub Actions on `main` after CI passes:
@@ -387,7 +390,7 @@ Still to add:
 
 1. Should a room survive a deploy with a snapshot, or is a reset acceptable?
 2. Is an 8-player cap right for the 30×20 board and the 1 Hz tick?
-3. Which Fly region first, and is a second region needed at launch?
+3. The first region is `iad`. Is there evidence for adding another?
 4. Do signed-in saves ship in M6, or later with a Postgres plan?
 
 ## 15. First three steps
@@ -397,5 +400,4 @@ Still to add:
 2. Add the `Welcome`/`Error` envelope, `hostId` and reconnect tokens, keeping
    `ServerState` unchanged. — done.
 3. Add `RoomClient` and `RoomBar`, add a `Dockerfile` + `fly.toml`, deploy the
-   server, and set `PIXEL_GRID_WS` in both static builds. — done; Fly server
-   and Pages site are live.
+   server, and connect Pages to Fly. — done for Pages. Manual Sites configuration remains unverified.

@@ -1,5 +1,9 @@
 # Pixel Grid Game
 
+Contributors and agents start with [status and next work](docs/status.md),
+[project rules](AGENTS.md) and [local development](#development).
+See the [multiplayer plan](docs/multiplayer-plan.md) for design tradeoffs.
+
 A cooperative/competitive real-time pixel art game built with **Scala.js** (frontend) and **http4s + Cats Effect** (backend), running over WebSockets. The simulation is shared Scala code, so the same rules also run in the browser for solo practice when no server is reachable.
 
 ---
@@ -97,7 +101,7 @@ Active effects are listed in the top-left of the board and shown in the HUD.
 
 ### Hall of fame
 
-The browser keeps your five best runs (name, points and wave) in local storage. They appear as `Best` chips next to the player list and are recorded whenever you reset or prestige, so a run is never lost to a refresh.
+The browser keeps your five best runs (name, points and wave) in local storage. They appear as `Best` chips next to the player list and are recorded whenever you reset or prestige, separately from the solo autosave.
 
 ### Co-op support
 
@@ -146,7 +150,7 @@ The **⟳ Reset Game** button (below the leaderboard) resets all players' scores
 | Shared simulation | Scala 3 `shared` module (waves, combos, upgrades) |
 | API server | Node.js + Express |
 | Auth | Replit Auth (OpenID Connect) — guest play needs no login |
-| Database | PostgreSQL (optional player persistence) |
+| Database | PostgreSQL (legacy API, disconnected from rooms) |
 | Build | SBT + pnpm monorepo |
 
 The bundled sign-in is Replit's OIDC provider. On Fly/Render/Railway it needs
@@ -158,11 +162,18 @@ API, database, or login).
 ## Development
 
 ### Prerequisites
-- Java 21 (GraalVM)
-- SBT 1.10+
-- Node.js / pnpm
+Use JDK 21 (CI uses Temurin), sbt (project pins 1.10.11), Node 22,
+pnpm 10.34.9, Bash and Python 3 (Playwright server). Allow network access
+for dependencies. From a clean clone run `pnpm install --frozen-lockfile`.
+The preinstall script removes npm and Yarn lockfiles. Use pnpm only.
 
 ### Build & Run
+
+Run each block from the root, with separate terminals for services.
+For guest rooms leave ALLOWED_ORIGINS unset locally, start the game
+server and frontend, then visit http://localhost:24402/ in two independent
+browser contexts using the same invite. Check http://localhost:9000/healthz
+for status and counts. Use a trusted network because Vite binds all interfaces. The optional auth probe can fail in guest mode.
 
 **Compile the Scala code:**
 ```bash
@@ -176,7 +187,7 @@ cd game && SCALA_PORT=9000 sbt "server/run"
 
 A local page opened through Vite creates a room and writes `?room=CODE` into the address bar. Open the copied invite link in a second browser window to join the same board. The room server logs joins, leaves, reconnects and host changes by room code and anonymous player id, never by IP.
 
-**Start the API server** (port 8080):
+**Optional [Replit API](replit.md)** (port 8080):
 ```bash
 PORT=8080 pnpm --filter @workspace/api-server dev
 ```
@@ -219,13 +230,15 @@ cd game && sbt server/assembly
 
 GitHub Actions runs `sharedJVM/test` and `server/test`, compiles the client and server, builds the deployable static bundle with `deploy/sites/prepare.sh`, and runs a headless browser smoke suite against that bundle on every push and pull request (`.github/workflows/ci.yml`). Each gameplay change ships with rule-level tests, and the CI job is the gate for the branch. The browser suite covers solo play; the room server flow is covered by the socket integration test.
 
+Keep port 4173 free to avoid reusing a stale local server. On Linux CI uses
+`pnpm exec playwright install --with-deps chromium` for browser libraries.
 The browser suite drives the real solo build at phone (390×844) and desktop
 (1280×900) sizes: solo start, steering, keyboard and touch dash cooldowns, shop,
 prestige, autosave/resume, fog, portals and pause. It writes screenshots to `artifacts/pixel-grid-test/e2e`, which CI
 uploads as the `pixel-grid-smoke` artifact. Run it locally with:
 
 ```bash
-bash deploy/sites/prepare.sh
+PIXEL_GRID_WS= BASE_PATH=/ bash deploy/sites/prepare.sh
 pnpm exec playwright install chromium   # once
 pnpm exec playwright test
 ```
@@ -237,7 +250,7 @@ together can exceed available memory.
 
 ### Solo practice
 
-If `/ws` is unreachable — for example on a static host — the client starts a
+On a plain visit, if `/ws` is unreachable — for example on a static host — the client starts a
 local solo match instead. It boots the same shared `GameState` used by the JVM
 server, adds two bots (Nova and Rex), and drives the existing canvas and shop.
 The solo loop autosaves the run to local storage on every tick and command, so
@@ -251,8 +264,8 @@ No server or database is required.
   `deploy/sites/prepare.sh` at `BASE_PATH=/GridClickerGame/` and publishes
   `artifacts/pixel-game/dist/public` to
   https://qayshp.github.io/GridClickerGame/. It only publishes when the tested
-  commit is still the tip of `main`, so a failing or superseded build never
-  reaches the site. The workflow bakes the room server URL into the page: it
+  commit is still the tip of `main`, so the check rejects builds already superseded
+  at preflight. The workflow bakes the room server URL into the page: it
   uses the repository variable `PIXEL_GRID_WS` when set, otherwise
   `wss://<app>.fly.dev/ws` from `fly.toml` (or the `FLY_APP_NAME` variable).
   If that server is not reachable, a plain visit still plays solo. With a
@@ -269,11 +282,11 @@ No server or database is required.
   workflow deploys an existing app and does not create one.
 - **Fly.io setup for this repository:**
 
-  The app `pixel-grid-rooms` is deployed and live at
+  The December 2026 deployment targeted `pixel-grid-rooms` at
   https://pixel-grid-rooms.fly.dev (one started 256 MB machine in `iad`, in the
   `personal` organization). The repository secret `FLY_API_TOKEN` holds an
-  app-scoped deploy token, so every push to `main` that passes CI redeploys the
-  server and republishes Pages. `fly.toml` is the single source for the app
+  app-scoped deploy token, so a successful main build can redeploy the
+  server and republish Pages. `fly.toml` is the single source for the app
   name, region and the Pages server URL (`wss://pixel-grid-rooms.fly.dev/ws`).
 
   To rotate the token, create a new app-scoped deploy token with
@@ -315,6 +328,8 @@ No server or database is required.
   specific room. Without a server URL the page plays solo exactly as before.
 
 ## Hosting Costs
+
+Historical planning estimates only. Confirm current pricing and account credits before budgeting.
 
 | What | Cost |
 |---|---|

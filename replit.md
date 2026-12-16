@@ -1,4 +1,9 @@
-# Pixel Grid — Cooperative Game
+# Optional Replit environment
+
+Use [README](README.md#development) for portable guest play. These notes
+cover the additional Replit services. Obtain REPL_ID and a disposable
+DATABASE_URL from an authorized workspace administrator. The post-merge
+script pushes schema changes to that database. Check the target first.
 
 Pixel Grid is a full-stack Scala browser game: Scala.js renders the canvas
 client, http4s owns the real-time simulation, and Express provides browser
@@ -32,8 +37,8 @@ workflow starts the Scala server.
 - The http4s server owns gameplay state and advances it once per second.
 - The Scala.js client renders server snapshots; canvas handles the playfield
   while the DOM handles status, shop controls, leaderboard, and reset.
-- Logged-in players use Replit OIDC and PostgreSQL persistence. Guests can play
-  without authentication and are session-only.
+- OIDC can supply a display name. Rooms use PlayerStore.noop, so the
+  persistence API does not restore room progress. Solo autosaves locally.
 - Vite serves fast-linked Scala.js during development and the optimized linker
   output in production.
 

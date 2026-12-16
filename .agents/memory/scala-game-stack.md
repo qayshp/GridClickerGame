@@ -3,7 +3,9 @@ name: Scala game stack
 description: Running a full Scala stack (Scala.js client + http4s WebSocket server) inside the pnpm monorepo, with key gotchas.
 ---
 
-## Setup
+Historical Replit notes. Use the [README](../../README.md#development) for current portable setup.
+
+## Original setup
 
 - Java installed via `installProgrammingLanguage({ language: "java-graalvm22.3" })`
 - SBT installed via `installSystemDependencies({ packages: ["sbt"] })`
