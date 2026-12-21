@@ -57,7 +57,20 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        shell: bash
+        run: |
+          # A transient download or apt failure should not fail the whole run.
+          for attempt in 1 2 3; do
+            if pnpm exec playwright install --with-deps chromium; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Chromium install failed (attempt $attempt of 3); retrying in 15 seconds." >&2
+              sleep 15
+            fi
+          done
+          echo "Chromium install failed after 3 attempts." >&2
+          exit 1
 
       - name: Build deployable bundle
         run: bash deploy/sites/prepare.sh

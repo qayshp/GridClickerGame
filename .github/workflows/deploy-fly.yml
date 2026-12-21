@@ -1,8 +1,9 @@
 name: Deploy to Fly.io
 
 # Deploy the room server only after CI passes, so a failing test never reaches
-# the live app. Like the Pages workflow, the job deploys the exact commit CI
-# tested and skips itself if main has moved on.
+# the live app. The preflight job still runs when CI fails so the skip shows up
+# as a warning annotation. The deploy job ships the exact commit CI tested and
+# skips if main has moved on.
 on:
   workflow_run:
     workflows: ["CI"]
@@ -18,7 +19,6 @@ concurrency:
 
 jobs:
   preflight:
-    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.check.outputs.deploy }}
@@ -29,12 +29,13 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Confirm tip of main, deploy token and app name
+      - name: Confirm CI result, tip of main, deploy token and app name
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           FLY_APP_VAR: ${{ vars.FLY_APP_NAME }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           tested="${{ github.event.workflow_run.head_sha }}"
           tip="$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)"
@@ -44,12 +45,15 @@ jobs:
           fi
           echo "sha=$tested" >> "$GITHUB_OUTPUT"
           echo "app=$app" >> "$GITHUB_OUTPUT"
-          if [ "$tip" != "$tested" ]; then
+          if [ "$CI_CONCLUSION" != "success" ]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Skipping deploy: main is at $tip after CI tested $tested."
+            echo "::warning::Skipping Fly deploy: CI for $tested concluded '$CI_CONCLUSION'. Re-run that CI run or push a fix."
+          elif [ "$tip" != "$tested" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Skipping Fly deploy: main is at $tip after CI tested $tested."
           elif [ -z "$FLY_API_TOKEN" ]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Skipping Fly deploy: add the repository secret FLY_API_TOKEN (fly tokens create deploy -a $app -x 8760h), then re-run this workflow."
+            echo "::warning::Skipping Fly deploy: add the repository secret FLY_API_TOKEN (fly tokens create deploy -a $app -x 8760h), then re-run this workflow."
           elif [ -z "$app" ]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             echo "::error::No Fly app name found in fly.toml or the FLY_APP_NAME repository variable."
