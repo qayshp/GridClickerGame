@@ -63,8 +63,9 @@ baseline over older Replit, subrepl and Freebuff branches.
   contexts on 15 Dec 2026 before those deployments. It was a one-off manual
   check, not CI. The two-browser room flow is now automated in
   [e2e/rooms.spec.ts](../e2e/rooms.spec.ts) (PR #18).
-- Not established: physical devices, the full TypeScript build, a Replit
-  deployment (no URL in the repo) or authenticated saves.
+- Not established: physical devices or the full TypeScript build. A Replit
+  deployment and authenticated saves were never verified; that legacy stack
+  is retired in #15 (PR #20).
 
 ## Pick a task
 

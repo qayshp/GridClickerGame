@@ -25,15 +25,37 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "22"
 
+      - name: Skip when main has moved on
+        # A deploy run for an older commit can end with its deploy job skipped;
+        # do not fail verification for a build that is already superseded.
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.expected_sha }}
+        run: |
+          if [ -z "$EXPECTED_SHA" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tip="$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)"
+          if [ "$tip" != "$EXPECTED_SHA" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Skipping deployment verification: main is at $tip, not $EXPECTED_SHA (the deploy was superseded)."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Compare live build markers with the tested commit
+        if: steps.tip.outputs.skip != 'true'
         env:
           EXPECTED_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.expected_sha }}
-          VERIFY_ATTEMPTS: ${{ github.event_name == 'workflow_run' && '12' || '3' }}
+          # The two deploys start together; give a slow remote build up to six minutes.
+          VERIFY_ATTEMPTS: ${{ github.event_name == 'workflow_run' && '18' || '3' }}
           VERIFY_DELAY_MS: "20000"
         run: node scripts/verify-deploy.mjs
