@@ -5,6 +5,9 @@
 # PIXEL_GRID_WS (optional) bakes the room server URL into the page, for example
 #   PIXEL_GRID_WS="wss://pixel-grid-rooms.fly.dev/ws" bash deploy/sites/prepare.sh
 # Without it the bundle is solo-only; `?ws=wss://host/ws` still works on any build.
+# PIXEL_GRID_BUILD (optional) stamps the commit the page was built from, for
+# example PIXEL_GRID_BUILD="$(git rev-parse HEAD)". It is exposed as
+# window.__pixelGridBuild and shown in the footer; the default is "local".
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -27,26 +30,38 @@ if (!ok) {
 '
 fi
 
+PIXEL_GRID_BUILD="$(printf '%s' "${PIXEL_GRID_BUILD:-}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+if [ -z "$PIXEL_GRID_BUILD" ]; then
+  PIXEL_GRID_BUILD="local"
+fi
+if ! printf '%s' "$PIXEL_GRID_BUILD" | grep -Eq '^[A-Za-z0-9._-]{1,64}$'; then
+  echo "PIXEL_GRID_BUILD must be 1-64 characters of letters, digits, '.', '_' or '-' (got: $PIXEL_GRID_BUILD)" >&2
+  exit 1
+fi
+
 pnpm --filter @workspace/pixel-game build
 rm -f artifacts/pixel-game/dist/public/main.js.map
 
-# Inject either the solo flag or the game server URL. A page with a server URL
-# still falls back to solo play when that server cannot be reached.
-PIXEL_GRID_WS="$PIXEL_GRID_WS" node -e '
+# Inject the build stamp plus either the solo flag or the game server URL.
+# A page with a server URL still falls back to solo play when that server
+# cannot be reached.
+PIXEL_GRID_WS="$PIXEL_GRID_WS" PIXEL_GRID_BUILD="$PIXEL_GRID_BUILD" node -e '
 const fs = require("fs");
 const path = "artifacts/pixel-game/dist/public/index.html";
 const ws = (process.env.PIXEL_GRID_WS || "").trim();
+const build = (process.env.PIXEL_GRID_BUILD || "local").trim();
 let html = fs.readFileSync(path, "utf8");
-if (!html.includes("__pixelGrid")) {
-  const inject = ws
+if (!html.includes("__pixelGridBuild")) {
+  const mode = ws
     ? "window.__pixelGridWs = " + JSON.stringify(ws) + ";"
     : "window.__pixelGridSolo = true;";
+  const inject = "window.__pixelGridBuild = " + JSON.stringify(build) + ";" + mode;
   html = html.replace("<head>", "<head>\n  <script>" + inject + "</script>");
   fs.writeFileSync(path, html);
 }
 '
 if [ -n "$PIXEL_GRID_WS" ]; then
-  echo "Prepared artifacts/pixel-game/dist/public for deploy (game server: ${PIXEL_GRID_WS}, source map removed)."
+  echo "Prepared artifacts/pixel-game/dist/public for deploy (build: ${PIXEL_GRID_BUILD}, game server: ${PIXEL_GRID_WS}, source map removed)."
 else
-  echo "Prepared artifacts/pixel-game/dist/public for deploy (solo flag set, source map removed)."
+  echo "Prepared artifacts/pixel-game/dist/public for deploy (build: ${PIXEL_GRID_BUILD}, solo flag set, source map removed)."
 fi

@@ -100,6 +100,7 @@ jobs:
         # with that base path. With a custom domain, set BASE_PATH=/ instead.
         env:
           PIXEL_GRID_WS: ${{ steps.ws.outputs.ws }}
+          PIXEL_GRID_BUILD: ${{ github.event.workflow_run.head_sha }}
         run: BASE_PATH="/${{ github.event.repository.name }}/" bash deploy/sites/prepare.sh
 
       - uses: actions/configure-pages@v5

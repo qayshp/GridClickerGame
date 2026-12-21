@@ -102,7 +102,7 @@ JVM game server on Fly.io (http4s + cats-effect)
   ├── One shared 1 Hz fiber advances every active room
   ├── Reconnect tokens and away bodies (in memory)
   ├── Per-connection rate limiter and heartbeat timeout
-  └── /healthz (rooms, connections, players, tickLagMs)
+  └── /healthz (rooms, connections, players, tickLagMs, build)
         │
         └── optional Postgres (saved progress, later)
 ```
@@ -228,15 +228,19 @@ Implemented in `game/server`:
    take the same registry lock, so a join cannot land in a room that is dropped
    from the registry at the same instant.
 9. **Health and logs**: `GET /healthz` returns
-   `{"status":"ok","rooms":N,"connections":N,"players":N,"tickLagMs":N}`. Logs
-   use room code and player/connection id, never a name plus IP.
+   `{"status":"ok","rooms":N,"connections":N,"players":N,"tickLagMs":N,"build":"<sha>"}`.
+   `build` comes from the `PIXEL_GRID_BUILD` environment variable: the tested
+   commit SHA in deployments, `unknown` when unset. Logs use room code and
+   player/connection id, never a name plus IP.
 10. **Origin check**: WebSocket upgrades without an `Origin` header (CLI/tests)
     pass. Browser origins must match `ALLOWED_ORIGINS`; defaults are the GitHub
     Pages origin and the two FreeBuff Sites origins. Localhost origins are
     allowed only when `ALLOWED_ORIGINS` is unset (local dev).
 11. **Build**: `sbt-assembly` produces `game/server/target/pixel-grid-server.jar`
     with `Main-Class: game.server.Server`; `game/server/Dockerfile` runs it on
-    `eclipse-temurin:21-jre` with heap/metaspace flags tuned for 256 MB.
+    `eclipse-temurin:21-jre` with heap/metaspace flags tuned for 256 MB, and
+    copies the `PIXEL_GRID_BUILD` build argument into the image environment so
+    `/healthz` reports it.
 
 Not in this stage: per-user persistence in rooms, Prometheus-style metrics,
 multi-region sharding.
@@ -302,28 +306,46 @@ avoid splitting rooms. Verify machine count after deployment. Fly terminates TLS
 Pipeline, all from GitHub Actions on `main` after CI passes:
 
 - **CI** (`.github/workflows/ci.yml`): runs `sbt "sharedJVM/test" "server/test"`,
-  compiles client and server, builds the static bundle, runs the solo browser
-  suite. No secrets needed.
+  compiles client and server, builds the static bundle and the room server jar,
+  then runs the solo browser suite and the two-browser room test against the
+  jar. No secrets needed.
 - **Deploy to Fly.io** (`.github/workflows/deploy-fly.yml`): triggered by
-  `workflow_run` of CI on `main`; checks CI tested the current tip of `main`
-  and that `FLY_API_TOKEN` exists (otherwise skips with a notice); builds
-  `server/assembly`; deploys with `flyctl deploy --remote-only --ha=false` to
-  the existing app named in `fly.toml`. The app `pixel-grid-rooms` is live in
-  the `personal` Fly org (region `iad`), and `fly.toml` is the single source for
-  the app name, region and Pages server URL. The repository secret
-  `FLY_API_TOKEN` holds an app-scoped deploy token (rotate with
-  `fly tokens create deploy -a pixel-grid-rooms -x 8760h`). Create a new app on
-  Fly first if you rename it; the workflow does not create apps.
+  `workflow_run` of CI on `main`; checks that CI passed and tested the current
+  tip of `main`, and that `FLY_API_TOKEN` exists (otherwise skips with a
+  warning annotation); builds `server/assembly`; deploys with
+  `flyctl deploy --remote-only --ha=false --build-arg PIXEL_GRID_BUILD=<tested sha>`
+  to the existing app named in `fly.toml`. The app `pixel-grid-rooms` is live
+  in the `qays-poonawala` Fly org (Qays Poonawala, region `iad`), and
+  `fly.toml` is the single source for the app name, region and Pages server
+  URL. The repository secret `FLY_API_TOKEN` holds an app-scoped deploy token
+  (rotate with `fly tokens create deploy -a pixel-grid-rooms -x 8760h`). Create
+  a new app on Fly first if you rename it; the workflow does not create apps.
 - **Deploy to GitHub Pages** (`.github/workflows/deploy-pages.yml`): after CI
-  on `main`, builds with `BASE_PATH=/GridClickerGame/` and
-  `PIXEL_GRID_WS` set to the repository variable when present, otherwise
-  `wss://<app>.fly.dev/ws` from `fly.toml`/`FLY_APP_NAME`. Publishes
+  passes on `main`, builds with `BASE_PATH=/GridClickerGame/`, `PIXEL_GRID_WS`
+  set to the repository variable when present, otherwise
+  `wss://<app>.fly.dev/ws` from `fly.toml`/`FLY_APP_NAME`, and
+  `PIXEL_GRID_BUILD` set to the tested commit SHA. Publishes
   `artifacts/pixel-game/dist/public` to GitHub Pages. Optional repository
   variables: `FLY_APP_NAME`, `PIXEL_GRID_WS`.
-- **FreeBuff Sites**: manual publish only (no CLI/token for Actions). Run
-  `PIXEL_GRID_WS=wss://<app>.fly.dev/ws bash deploy/sites/prepare.sh` before
-  publishing to connect it to the Fly server; without the variable the bundle
-  remains solo-only. Keep its origin in `ALLOWED_ORIGINS`.
+- **Build stamps:** `prepare.sh` injects `window.__pixelGridBuild` (and the
+  footer shows its short form) next to `window.__pixelGridWs` or
+  `window.__pixelGridSolo`; the server image carries `PIXEL_GRID_BUILD` in its
+  environment and reports it from `/healthz` as `build`.
+- **Verify deployments** (`.github/workflows/verify-deploy.yml`): runs
+  `node scripts/verify-deploy.mjs` after a Pages or Fly deploy workflow
+  completes on `main`, and can be dispatched by hand with an optional
+  `expected_sha`. The script checks `window.__pixelGridBuild`, the baked
+  `window.__pixelGridWs` and `/healthz`'s `build`; with `EXPECTED_SHA` both
+  deployments must report that commit, otherwise they must agree on a real
+  SHA. It retries for a few minutes so the other deploy can finish.
+- **FreeBuff Sites**: manual publish only (no CLI/token for Actions). The live
+  copies (https://pixel-grid-3q91gr.freebuff.site, which redirects to
+  https://gridclicker.freebuff.site, and
+  https://pixel-grid-3q91gr-preview.freebuff.site) are stale solo-only builds
+  published before multiplayer (`window.__pixelGridSolo = true`, no room URL,
+  no room bar). To refresh, run
+  `PIXEL_GRID_WS=wss://<app>.fly.dev/ws bash deploy/sites/prepare.sh` and
+  publish again from Freebuff Sites; keep its origin in `ALLOWED_ORIGINS`.
 
 Cost: about $2.19/month at 256 MB inside the $5 free usage allowance. 512 MB is
 about $3.69/month. One machine only for in-memory rooms.
@@ -400,4 +422,5 @@ Still to add:
 2. Add the `Welcome`/`Error` envelope, `hostId` and reconnect tokens, keeping
    `ServerState` unchanged. — done.
 3. Add `RoomClient` and `RoomBar`, add a `Dockerfile` + `fly.toml`, deploy the
-   server, and connect Pages to Fly. — done for Pages. Manual Sites configuration remains unverified.
+   server, and connect Pages to Fly. — done for Pages. Manual Sites configuration
+   remains unverified; the live Sites copies are stale solo-only builds.
