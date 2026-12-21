@@ -364,8 +364,8 @@ Implemented now:
   exists (CI builds it with `sbt server/assembly`). Covers room create, copied
   invite link, join, shared ticks and steering, refresh, reconnect after a
   socket close, host-only reset on both boards, and a gift with exact −5/+8
-  points and its 10-tick cooldown. A deterministic gift unit test lives in
-  `GameStateSuite.scala`. Not covered there: colours, offline solo fallback,
+  points and its 10-tick cooldown. A deterministic gift test through a room
+  lives in `RoomGiftSuite.scala`. Not covered there: colours, offline solo fallback,
   reconnect after a server restart.
 - **Live two-window check (15 Dec 2026):** a manual Playwright run against the
   live GitHub Pages site and Fly room server passed room create, clipboard
