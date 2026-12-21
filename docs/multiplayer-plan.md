@@ -60,10 +60,12 @@ Built in this stage:
 The room flow was also checked locally in two headless Chromium pages against
 the fat jar: create and join by invite link, shared ticks and steering,
 host-only reset, copy invite link, refresh, reconnect after a server restart,
-and offline solo fallback. That browser check is not yet a committed CI test.
+and offline solo fallback. The committed two-browser test in CI now covers the
+main two-window flow; offline solo fallback and reconnect after a server
+restart were part of that local check only.
 
-Still open: a two-browser Playwright test in CI, a load test, the gift target
-picker, ping display, and saved progress across restarts.
+Still open: a load test, the gift target picker, ping display, and saved
+progress across restarts.
 
 ## 3. Constraints
 
@@ -356,6 +358,15 @@ Implemented now:
   timeout. Runs in CI via `sbt server/test`.
 - **Existing solo browser suite** (`e2e/pixel-grid.spec.ts`) still runs on the
   static solo bundle in CI.
+- **Committed two-browser E2E in CI** (`e2e/rooms.spec.ts`, desktop project):
+  two Playwright contexts against the JVM room server, which
+  `playwright.config.ts` starts when `game/server/target/pixel-grid-server.jar`
+  exists (CI builds it with `sbt server/assembly`). Covers room create, copied
+  invite link, join, shared ticks and steering, refresh, reconnect after a
+  socket close, host-only reset on both boards, and a gift with exact −5/+8
+  points and its 10-tick cooldown. A deterministic gift unit test lives in
+  `GameStateSuite.scala`. Not covered there: colours, offline solo fallback,
+  reconnect after a server restart.
 - **Live two-window check (15 Dec 2026):** a manual Playwright run against the
   live GitHub Pages site and Fly room server passed room create, clipboard
   invite copy, join, both players in the list, refresh and automatic
@@ -364,9 +375,6 @@ Implemented now:
 
 Still to add:
 
-- **Committed two-browser E2E in CI:** two Playwright contexts against a test
-  server; room bar, both players in the list, colours, gifts, refresh/reconnect
-  banner. The live ad-hoc check above passed; this is not yet automated in CI.
 - **Load:** 8 players for 10 minutes; tick lag, frame size, memory, message
   rate. Target p95 tick lag under 200 ms.
 - **Failure:** kill the server mid-run; client shows the reconnect/error state

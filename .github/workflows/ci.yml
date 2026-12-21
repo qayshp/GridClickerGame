@@ -62,6 +62,10 @@ jobs:
       - name: Build deployable bundle
         run: bash deploy/sites/prepare.sh
 
+      - name: Build the room server jar
+        working-directory: game
+        run: sbt -batch server/assembly
+
       - name: Smoke test the built game
         run: pnpm exec playwright test
 

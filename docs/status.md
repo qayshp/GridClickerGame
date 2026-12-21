@@ -57,18 +57,14 @@ hardware or production access is needed for local gameplay checks.
   Client-supplied identity is not proof of account ownership. Resolve server
   authentication and verify production WebSocket routing before relying on
   Replit for signed-in saves. The old cleanup (`e69b59b`) predates rooms.
-- **Suggested next check**, without an assigned priority — automate the
-  [two-context flow](live-multiplayer-test.md) against a local JVM and
-  the static bundle using `?ws=ws://127.0.0.1:9000/ws`. Keep existing solo
-  cases independent. Require distinct players, shared ticks, copied invite,
-  stable identity on refresh and socket loss, and host-only reset
-  reflected on both boards. Compare identity and player count on reconnect,
-  since points can change with ticks. Gifts extend the live check. Isolate
-  the transfer from tick scoring and verify sender −5, recipient +8 and
-  a 10-tick cooldown. Explicitly close a test socket since Chromium
-  offline mode left it open. For queue tests check marker presence, not
-  ordering (`91d02bb`). Full queues must still admit close by dropping
-  an old frame (`8586b0e`). Verify actual closure too.
+- **Next check for rooms** — extend the committed
+  [two-browser room test](../e2e/rooms.spec.ts) with the remaining
+  [live two-context flow](live-multiplayer-test.md) pieces: offline solo
+  fallback and reconnect after a server restart. Keep existing solo cases
+  independent. For queue tests check marker presence, not ordering
+  (`91d02bb`). Full queues must still admit close by dropping an old frame
+  (`8586b0e`). Verify actual closure too. Load and failure checks stay open;
+  see [milestones and outstanding checks](multiplayer-plan.md#11-milestones).
 
 See [milestones and outstanding checks](multiplayer-plan.md#11-milestones)
 for load targets, failure recovery and optional UI work. Run fault and
