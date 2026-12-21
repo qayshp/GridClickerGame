@@ -1,0 +1,39 @@
+name: Verify deployments
+
+# Runs after a Pages or Fly deploy workflow finishes on main. The live page and
+# room server must both report the commit CI tested; the script retries while
+# the other deploy is still finishing. Also available on demand from the
+# Actions tab (with an optional expected SHA).
+on:
+  workflow_run:
+    workflows: ["Deploy to GitHub Pages", "Deploy to Fly.io"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Commit SHA both deployments should report (leave empty to only require that they agree)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Compare live build markers with the tested commit
+        env:
+          EXPECTED_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.expected_sha }}
+          VERIFY_ATTEMPTS: ${{ github.event_name == 'workflow_run' && '12' || '3' }}
+          VERIFY_DELAY_MS: "20000"
+        run: node scripts/verify-deploy.mjs

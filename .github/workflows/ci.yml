@@ -60,6 +60,8 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
 
       - name: Build deployable bundle
+        env:
+          PIXEL_GRID_BUILD: ${{ github.sha }}
         run: bash deploy/sites/prepare.sh
 
       - name: Smoke test the built game

@@ -130,6 +130,19 @@ object Main:
     dom.window.addEventListener("resize", (_: Event) => resize())
     status.textContent = "Checking login…"
 
+    // Build stamp injected by deploy/sites/prepare.sh; shows the short commit
+    // in the footer so a deployed page can be matched to a commit.
+    val buildEl  = dom.document.getElementById("build-label")
+    val buildRaw = dom.window.asInstanceOf[js.Dynamic].selectDynamic("__pixelGridBuild")
+    val build    =
+      if js.isUndefined(buildRaw) || buildRaw == null then "dev"
+      else buildRaw.toString.trim match
+        case "" => "dev"
+        case b  => b
+    if buildEl != null then
+      buildEl.textContent = s"build ${build.take(7)}"
+      buildEl.setAttribute("title", s"Page build ${build}")
+
     def startGuest(): Unit =
       val loginBtn = dom.document.getElementById("login-btn")
       if loginBtn != null then loginBtn.asInstanceOf[html.Anchor].style.display = "inline-block"

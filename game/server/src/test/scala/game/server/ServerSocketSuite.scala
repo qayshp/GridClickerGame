@@ -50,7 +50,7 @@ class ServerSocketSuite extends FunSuite:
 
   private def serverResource(settings: RoomSettings = RoomSettings()): Resource[IO, TestServer] =
     for
-      registry <- Resource.eval(RoomRegistry(settings = settings, log = _ => IO.unit))
+      registry <- Resource.eval(RoomRegistry(settings = settings, log = _ => IO.unit, build = "test-build"))
       port     <- Resource.eval(freePort)
       cfg       = ServerSettings(port, Set("https://qayshp.github.io"), allowLocalOrigins = true)
       _ <- EmberServerBuilder.default[IO]
@@ -144,6 +144,7 @@ class ServerSocketSuite extends FunSuite:
     assertEquals(health.rooms, 2)
     assertEquals(health.connections, 3)
     assertEquals(health.players, 3)
+    assertEquals(health.build, "test-build")
   }
 
   test("the socket refuses bad rooms, old versions, full rooms and unknown origins") {

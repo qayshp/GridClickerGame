@@ -137,7 +137,8 @@ Both windows received the reset frame within the same second.
   cleanup after both windows closed. Rooms live in the Fly process memory, so
   a deploy or restart clears rooms.
 - Screenshots and the raw JSON result were saved locally under
-  `artifacts/pixel-grid-test/live/` (git-ignored). The test script was an ad-hoc
-  live check, not a CI test. A committed two-browser Playwright test against a
-  test server is still listed under future test work in
-  [multiplayer-plan.md](multiplayer-plan.md#12-test-plan).
+  `artifacts/pixel-grid-test/live/` (git-ignored). This live check was an ad-hoc
+  run against the deployed site and server. The committed two-browser test
+  [e2e/rooms.spec.ts](../e2e/rooms.spec.ts) now automates the main two-window
+  flow in CI; offline solo fallback and reconnect after a server restart were
+  only part of this manual check.
