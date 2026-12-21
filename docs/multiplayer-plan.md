@@ -31,7 +31,7 @@ one player leaves.
 | Client | `RoomClient.scala` + `RoomBar.scala` handle rooms, invite links, heartbeats and reconnect backoff; solo uses `SoloSession` |
 | Static hosts | GitHub Pages and FreeBuff Sites serve the bundle; solo works without a server, and Pages bakes in the Fly URL when configured |
 | Deployment | `game/server/Dockerfile`, `fly.toml`, `.github/workflows/deploy-fly.yml` and `deploy-pages.yml` |
-| Persistence | `PlayerStore` → local Express API + Postgres, optional and legacy; rooms currently use `PlayerStore.noop` |
+| Persistence | None wired: rooms live in memory and solo saves stay in browser local storage; the legacy `PlayerStore` hook is removed |
 
 Reported during planning (revision unspecified): one `ServerState` frame with 3 players, 20 pellets and 3
 monsters is **1.6 KB**. A player object is about 170 bytes, so 8 players is
@@ -103,8 +103,9 @@ JVM game server on Fly.io (http4s + cats-effect)
   ├── Reconnect tokens and away bodies (in memory)
   ├── Per-connection rate limiter and heartbeat timeout
   └── /healthz (rooms, connections, players, tickLagMs)
-        │
-        └── optional Postgres (saved progress, later)
+
+No database: rooms are in memory and solo saves stay in browser local storage.
+The legacy Replit/Express/Postgres/auth stack was retired.
 ```
 
 - `RoomRegistry` owns `Map[String, Room]` under a mutex, creates a room on the
@@ -181,11 +182,11 @@ Rules:
   it does not expire; after a disconnect the body is kept away for 5 minutes.
   A valid token returns the same body and position. Reconnecting issues a fresh
   token and invalidates the old one.
-- Signed-in players use `userId` as a stable id; guests use `clientId` (128
-  random bits stored in `sessionStorage` for the tab) unless a valid resume
-  token overrides it. A static-page guest joins as `Guest-XXXX` (last four
-  characters of the client id) so tabs are distinguishable; signed-in players
-  keep their first name.
+- Guests use `clientId` (128 random bits stored in `sessionStorage` for the
+  tab) unless a valid resume token overrides it. A static-page guest joins as
+  `Guest-XXXX` (last four characters of the client id) so tabs are
+  distinguishable. The `Join.userId` field stays in the protocol for
+  compatibility and is ignored by the server.
 - Keep full snapshots. Deltas are a later optimisation; 2.4 KB per second does
   not need them.
 - `version` lets an old client get `Error(VersionMismatch)` and close instead of
@@ -200,9 +201,9 @@ Implemented in `game/server`:
    owns `getOrCreate`, `tickAll`, `housekeeping`, `health` and the background
    loops. Pure decisions (code validation, rate window, origin policy) are
    separate and tested without sockets.
-2. **Rooms over `GameState`**: one instance per room with
-   `PlayerStore.noop`. `GameState` gained `currentState`, `removePlayer` and a
-   `keepGuests` disconnect mode so away bodies survive.
+2. **Rooms over `GameState`**: one instance per room via
+   `GameState.make(roomOnly = true)`. `GameState` gained `currentState`,
+   `removePlayer` and a `keepGuests` disconnect mode so away bodies survive.
 3. **Join path**: validates the code against both the query and `Join.room`,
    enforces the 8-player cap, sends `Welcome` then the current `State`, then
    subscribes the connection for broadcasts. Errors send `Error` and close the
@@ -210,8 +211,8 @@ Implemented in `game/server`:
    refresh).
 4. **Reconnect**: tokens are random 32-character strings kept per room.
    Disconnects keep the body as away for 5 minutes; housekeeping evicts expired
-   bodies and removes their tokens. Guests keep their score/position; signed-in
-   ids behave the same way.
+   bodies and removes their tokens. Away bodies keep their score and position
+   until the reconnect window ends.
 5. **Heartbeat timeout**: any allowed message updates `lastSeenMs`; silent
    connections past 30 s are moved away and their outbox ends.
 6. **Host rules**: first player becomes host. If the host leaves, other players
