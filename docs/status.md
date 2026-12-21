@@ -53,9 +53,10 @@ hardware or production access is needed for local gameplay checks.
 - **Rooms** — trace RoomClient and RoomBar through Protocol to
   [Server, Guards and RoomRegistry](../game/server/src/main/scala/game/server).
   Rooms are ephemeral, with per-tab resume tokens. Solo saves stay in browser
-  local storage. The legacy Replit/Express/Postgres/auth stack and its client
-  login UI are retired; `PlayerStore` remains as an inert hook (always
-  `PlayerStore.noop`). The old cleanup (`e69b59b`) predates rooms.
+  local storage. The legacy Replit/Express/Postgres/auth stack, its client
+  login UI and the `PlayerStore`/save-load hook are retired; rooms stay in
+  memory and the protocol keeps `Join.userId` for compatibility only. The old
+  cleanup (`e69b59b`) predates rooms.
 - **Suggested next check**, without an assigned priority — automate the
   [two-context flow](live-multiplayer-test.md) against a local JVM and
   the static bundle using `?ws=ws://127.0.0.1:9000/ws`. Keep existing solo

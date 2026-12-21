@@ -293,7 +293,7 @@ object Room:
       meta     <- Ref.of[IO, RoomMeta](RoomMeta(emptySinceMs = Some(now)))
       outboxes <- Ref.of[IO, Map[String, Outbox]](Map.empty)
       mutex    <- Mutex[IO]
-      game     <- GameState.make(PlayerStore.noop, roomOnly = true)
+      game     <- GameState.make(roomOnly = true)
       frames   <- game.connect("__room__")
       room      = new Room(code, game, settings, meta, outboxes, mutex, clock, log)
       pump     <- room.pump(frames).handleErrorWith(err => log(s"[room $code] pump stopped: ${err.getMessage}")).start

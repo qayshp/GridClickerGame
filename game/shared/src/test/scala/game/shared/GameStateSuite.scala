@@ -9,7 +9,7 @@ import upickle.default.*
 class GameStateSuite extends FunSuite:
   test("a joined player is online and named") {
     val player = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       _  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       ps <- gs.playersSnapshot
@@ -22,7 +22,7 @@ class GameStateSuite extends FunSuite:
 
   test("reset clears points, combo and upgrades") {
     val player = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       _  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       _  <- gs.reset()
@@ -43,7 +43,7 @@ class GameStateSuite extends FunSuite:
       }
 
     val frames = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       q  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       _  <- gs.debugFastForward(661)
@@ -59,7 +59,7 @@ class GameStateSuite extends FunSuite:
 
   test("tick broadcasts a frame and moves the player at most one cell") {
     val frames = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       q  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       before <- gs.playersSnapshot
@@ -85,7 +85,7 @@ class GameStateSuite extends FunSuite:
 
   test("a manual direction is followed on the next tick") {
     val (before, after) = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       _  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       _  <- gs.debugPlace("c1", rightwardCorridor._1, rightwardCorridor._2)
@@ -117,7 +117,7 @@ class GameStateSuite extends FunSuite:
 
   test("dash moves several cells then waits for its cooldown") {
     val (before, first, afterSecond) = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       _  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       _  <- gs.debugPlace("c1", rightwardCorridor._1, rightwardCorridor._2)
@@ -137,7 +137,7 @@ class GameStateSuite extends FunSuite:
 
   test("prestige is refused without enough points") {
     val player = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       _  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       _  <- gs.handle("c1", ClientMsg.Prestige())
@@ -150,7 +150,7 @@ class GameStateSuite extends FunSuite:
 
   test("a guest can carry local prestige into a new run") {
     val player = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       _  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", "", prestige = 3))
       ps <- gs.playersSnapshot
@@ -161,7 +161,7 @@ class GameStateSuite extends FunSuite:
 
   test("buying an unaffordable upgrade leaves points untouched") {
     val player = (for
-      gs <- GameState.make(PlayerStore.noop)
+      gs <- GameState.make()
       _  <- gs.connect("c1")
       _  <- gs.handle("c1", ClientMsg.Join("Tester", "c1", ""))
       _  <- gs.handle("c1", ClientMsg.BuyUpgrade("sprint"))
