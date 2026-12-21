@@ -128,36 +128,10 @@ object Main:
     muted = Option(dom.window.localStorage.getItem("pixelGridMuted")).contains("1")
     resize()
     dom.window.addEventListener("resize", (_: Event) => resize())
-    status.textContent = "Checking login…"
+    status.textContent = "Starting…"
 
-    def startGuest(): Unit =
-      val loginBtn = dom.document.getElementById("login-btn")
-      if loginBtn != null then loginBtn.asInstanceOf[html.Anchor].style.display = "inline-block"
-      connectGame("Guest", "", canvas, ctx, status)
-
-    val xhr = new dom.XMLHttpRequest()
-    xhr.open("GET", "/api/auth/user")
-    xhr.withCredentials = true
-    xhr.onload = (_: dom.Event) =>
-      if xhr.status == 200 then
-        val data = js.JSON.parse(xhr.responseText).asInstanceOf[js.Dynamic]
-        val user = data.user
-        if user == null || js.isUndefined(user) then
-          startGuest()
-        else
-          val firstName = user.firstName.asInstanceOf[js.UndefOr[String]].getOrElse("")
-          val userId    = user.id.asInstanceOf[js.UndefOr[String]].getOrElse("")
-          val name = firstName.trim match
-            case "" => "Player"
-            case n  => n
-          val logoutBtn = dom.document.getElementById("logout-btn")
-          if logoutBtn != null then
-            logoutBtn.asInstanceOf[html.Button].style.display = "inline-block"
-          connectGame(name, userId, canvas, ctx, status)
-      else
-        startGuest()
-    xhr.onerror = (_: dom.Event) => startGuest()
-    xhr.send()
+    // Guest-only client: retire login, so no account probe runs at startup.
+    connectGame("Guest", "", canvas, ctx, status)
 
   def connectGame(
     playerName: String,
@@ -494,8 +468,7 @@ object Main:
         val pres   = if me.prestige > 0 then s"  •  ✦P${me.prestige}" else ""
         status.textContent =
           if soloSession != null then s"Solo practice  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod"
-          else if userId.isEmpty then s"Guest  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod  •  login to save"
-          else s"$playerName  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod"
+          else s"Guest  •  $pts$combo$fever$manual$dash$fx$pres  •  Wave $wave$mod"
         updateShopUI(me)
         updatePrestigeUI(me)
         updateGiftUI(me)
@@ -529,8 +502,6 @@ object Main:
         // The preview board is not this run's previous frame: clear the score
         // baseline so starting or resuming does not read as a monster hit.
         players = Map.empty
-        val loginBtn = dom.document.getElementById("login-btn")
-        if loginBtn != null then loginBtn.asInstanceOf[html.Anchor].style.display = "none"
         val shopPanel = dom.document.getElementById("shop-panel")
         if shopPanel != null then shopPanel.asInstanceOf[html.Div].style.display = "block"
         val resetBtn = dom.document.getElementById("reset-btn")
@@ -629,8 +600,6 @@ object Main:
           )
         catch case _: Throwable => ()
       // Keep run-only controls out of the resume prompt.
-      val promptLoginBtn = dom.document.getElementById("login-btn")
-      if promptLoginBtn != null then promptLoginBtn.asInstanceOf[html.Anchor].style.display = "none"
       val promptResetBtn = dom.document.getElementById("reset-btn")
       if promptResetBtn != null then promptResetBtn.asInstanceOf[html.Button].style.display = "none"
       val promptDashBtn = dom.document.getElementById("dash-btn")

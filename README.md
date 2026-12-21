@@ -29,7 +29,7 @@ When the page is built with a room server (see [Deployment](#deployment)), a pla
 
 - Press **🔗 Copy invite link** and send the full link to your friends. Up to **8 players** share one board.
 - The first player in the room is the host and gets a **HOST** badge in the player list. Only the host sees **Reset**. If the host leaves for 60 seconds, the longest-connected player becomes host.
-- Static pages have no sign-in, so each browser tab joins with its own `Guest-XXXX` name (based on a random per-tab client id). Signed-in players keep their first name.
+- Static pages have no sign-in, so each browser tab joins with its own `Guest-XXXX` name (based on a random per-tab client id).
 - Refreshing or losing the connection keeps your body and score for **5 minutes**; the room bar shows **Reconnecting…** while the client retries in the background.
 - Rooms live in the server's memory. A server restart or deploy resets live rooms.
 - If no room server can be reached, a plain visit falls back to solo practice, including the saved-run prompt when a run exists. An invite link shows **Play solo** instead of switching silently, and a full room or a bad code shows an error with the same button. **Play solo** uses the same solo flow and offers any saved run.
@@ -148,14 +148,11 @@ The **⟳ Reset Game** button (below the leaderboard) resets all players' scores
 | Game client | Scala.js 1.18 + scalajs-dom |
 | Game server | Scala 3.3, http4s-ember, Cats Effect 3, WebSockets; private rooms held in memory |
 | Shared simulation | Scala 3 `shared` module (waves, combos, upgrades) |
-| API server | Node.js + Express |
-| Auth | Replit Auth (OpenID Connect) — guest play needs no login |
-| Database | PostgreSQL (legacy API, disconnected from rooms) |
 | Build | SBT + pnpm monorepo |
 
-The bundled sign-in is Replit's OIDC provider. On Fly/Render/Railway it needs
-the issuer/client swapped for that provider (or run guest-only, which needs no
-API, database, or login).
+Play is guest-only: no account, API server or database is needed. The old
+Replit/Express/Postgres sign-in stack was retired; solo saves stay in the
+browser's local storage.
 
 ---
 
@@ -173,7 +170,7 @@ Run each block from the root, with separate terminals for services.
 For guest rooms leave ALLOWED_ORIGINS unset locally, start the game
 server and frontend, then visit http://localhost:24402/ in two independent
 browser contexts using the same invite. Check http://localhost:9000/healthz
-for status and counts. Use a trusted network because Vite binds all interfaces. The optional auth probe can fail in guest mode.
+for status and counts. Use a trusted network because Vite binds all interfaces.
 
 **Compile the Scala code:**
 ```bash
@@ -186,11 +183,6 @@ cd game && SCALA_PORT=9000 sbt "server/run"
 ```
 
 A local page opened through Vite creates a room and writes `?room=CODE` into the address bar. Open the copied invite link in a second browser window to join the same board. The room server logs joins, leaves, reconnects and host changes by room code and anonymous player id, never by IP.
-
-**Optional [Replit API](replit.md)** (port 8080):
-```bash
-PORT=8080 pnpm --filter @workspace/api-server dev
-```
 
 **Start the frontend** (Vite, port 24402):
 ```bash
@@ -339,5 +331,5 @@ Historical planning estimates only. Confirm current pricing and account credits 
 | Render | Free tier sleeps; ≈ **$7/month** always-on |
 | Railway | **$5/month minimum** (usage can exceed it) |
 | Koyeb | Free tier with card, sleeps when idle |
-| Login + saved progress | Add PostgreSQL (free tier possible) and swap the Replit OIDC issuer |
+| Accounts and saved progress | Not implemented; would need an auth provider and PostgreSQL (free tier possible) |
 | Custom domain | Optional, typically $10–15/year |

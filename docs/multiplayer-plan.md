@@ -31,7 +31,7 @@ one player leaves.
 | Client | `RoomClient.scala` + `RoomBar.scala` handle rooms, invite links, heartbeats and reconnect backoff; solo uses `SoloSession` |
 | Static hosts | GitHub Pages and FreeBuff Sites serve the bundle; solo works without a server, and Pages bakes in the Fly URL when configured |
 | Deployment | `game/server/Dockerfile`, `fly.toml`, `.github/workflows/deploy-fly.yml` and `deploy-pages.yml` |
-| Persistence | `PlayerStore` → local Express API + Postgres, optional and legacy; rooms currently use `PlayerStore.noop` |
+| Persistence | `PlayerStore` hook, always `PlayerStore.noop` for now; no store or database is wired. Solo saves stay in browser local storage |
 
 Reported during planning (revision unspecified): one `ServerState` frame with 3 players, 20 pellets and 3
 monsters is **1.6 KB**. A player object is about 170 bytes, so 8 players is
@@ -103,8 +103,9 @@ JVM game server on Fly.io (http4s + cats-effect)
   ├── Reconnect tokens and away bodies (in memory)
   ├── Per-connection rate limiter and heartbeat timeout
   └── /healthz (rooms, connections, players, tickLagMs)
-        │
-        └── optional Postgres (saved progress, later)
+
+No database: rooms are in memory and solo saves stay in browser local storage.
+The legacy Replit/Express/Postgres/auth stack was retired.
 ```
 
 - `RoomRegistry` owns `Map[String, Room]` under a mutex, creates a room on the

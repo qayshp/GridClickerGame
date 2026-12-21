@@ -187,7 +187,6 @@ test("a refresh offers the autosaved run and restores it", async ({ page }) => {
   });
   expect(foodPixels).toBeGreaterThan(50);
   // A static host has no auth endpoint and the prompt's run has not started.
-  await expect(page.locator("#login-btn")).toBeHidden();
   await expect(page.locator("#reset-btn")).toBeHidden();
   await shot(page, "resume-prompt");
 
