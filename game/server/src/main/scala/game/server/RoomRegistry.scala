@@ -160,9 +160,8 @@ final class Room private (
           meta <- metaRef.get
           resumePid = Option(msg.resumeToken).filter(_.nonEmpty).flatMap(meta.tokens.get)
             .filter(pid => meta.members.contains(pid) || meta.away.contains(pid))
-          playerId =
-            if msg.userId.nonEmpty then msg.userId
-            else resumePid.getOrElse(Option(msg.clientId).filter(_.nonEmpty).getOrElse(connId))
+          // Keep Join.userId on the wire for older clients, not as a room identity.
+          playerId = resumePid.getOrElse(Option(msg.clientId).filter(_.nonEmpty).getOrElse(connId))
           known  = meta.members.contains(playerId) || meta.away.contains(playerId)
           used   = meta.members.size + meta.away.size
           result <-

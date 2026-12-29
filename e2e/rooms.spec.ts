@@ -311,7 +311,7 @@ test.describe("private rooms", () => {
       expect(bReconnected.resetVisible).toBe(false);
       const tokenAfterDrop = await pageB.evaluate((key) => sessionStorage.getItem(key), tokenKey);
       expect(tokenAfterDrop).toBeTruthy();
-      expect(tokenAfterDrop).not.toBe(tokenBeforeDrop);
+      expect(tokenAfterDrop !== tokenBeforeDrop, "resume token rotated").toBe(true);
       const aAfterDrop = await waitConnected(pageA, 2);
       expect(aAfterDrop.resetVisible).toBe(true);
 

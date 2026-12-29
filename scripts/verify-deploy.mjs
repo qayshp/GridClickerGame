@@ -18,7 +18,7 @@ const expectedSha = (process.env.EXPECTED_SHA || "").trim();
 const expectedWs = process.env.EXPECTED_WS ?? "wss://pixel-grid-rooms.fly.dev/ws";
 const attempts = Math.max(1, Number(process.env.VERIFY_ATTEMPTS || 6));
 const delayMs = Math.max(0, Number(process.env.VERIFY_DELAY_MS || 15000));
-const placeholders = new Set(["", "unknown", "local", "dev"]);
+const commitSha = /^[a-f0-9]{7,40}$/i;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -28,7 +28,7 @@ function extractAssignment(html, name) {
 }
 
 function reports(actual, expected) {
-  if (!actual) return false;
+  if (typeof actual !== "string" || !commitSha.test(actual)) return false;
   if (!expected) return true;
   return actual === expected || (expected.length >= 7 && actual.startsWith(expected));
 }
@@ -76,7 +76,9 @@ async function checkOnce() {
     } catch {
       problems.push("Room server /healthz did not return JSON");
     }
-    if (health) {
+    if (!health || typeof health !== "object") {
+      problems.push("Room server /healthz must return a health object");
+    } else {
       if (health.status !== "ok") problems.push(`Room server /healthz status is "${health.status}", expected "ok"`);
       if (!health.build) problems.push("Room server /healthz has no build field (deployed before the build stamp existed?)");
       if (expectedSha && !reports(health.build, expectedSha)) {
@@ -87,14 +89,11 @@ async function checkOnce() {
     problems.push(`Room server fetch failed: ${healthResult.reason?.message || healthResult.reason}`);
   }
 
-  if (!expectedSha && !problems.length) {
+  if (!problems.length) {
     if (pagesBuild !== health.build) {
       problems.push(`Deployments disagree: Pages reports "${pagesBuild}", server reports "${health.build}"`);
     }
-    if (placeholders.has(pagesBuild.toLowerCase())) {
-      problems.push(`Pages build "${pagesBuild}" is a placeholder, not a commit SHA`);
-    }
-    if (pagesBuild.length < 7) problems.push(`Pages build "${pagesBuild}" is too short to be a commit SHA`);
+    if (!commitSha.test(pagesBuild)) problems.push("Page does not report a commit SHA");
   }
 
   return { problems, summary: { pagesBuild, pagesWs, health } };

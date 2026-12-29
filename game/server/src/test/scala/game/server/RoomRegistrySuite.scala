@@ -109,6 +109,24 @@ class RoomRegistrySuite extends FunSuite:
     assertEquals(connections, RoomCode.MaxPlayers)
   }
 
+  test("legacy userId does not override guest identity or a valid resume token") {
+    val (first, resumed) = (for
+      fx    <- newRegistry()
+      room  <- fx.registry.getOrCreate("GAME42")
+      q1    <- outbox
+      join   = joinMsg("Guest", "guest-a", "GAME42").copy(userId = "legacy-a")
+      first <- room.join(q1, "conn-a", join)
+      token  = first.toOption.map(_.resumeToken).getOrElse("")
+      _     <- room.leave("conn-a")
+      q2    <- outbox
+      next   = join.copy(clientId = "guest-b", userId = "legacy-b", resumeToken = token)
+      back  <- room.join(q2, "conn-b", next)
+    yield (first, back)).unsafeRunSync()
+
+    assertEquals(first.toOption.map(_.youId), Some("guest-a"))
+    assertEquals(resumed.toOption.map(_.youId), Some("guest-a"))
+  }
+
   test("a reconnect token returns the same body and position") {
     val settings = RoomSettings(heartbeatTimeoutMs = 10.minutes.toMillis)
     val (welcome1, welcome2, away, back, awayAfter, firstToken) = (for

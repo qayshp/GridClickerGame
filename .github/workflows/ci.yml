@@ -89,6 +89,8 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: pixel-grid-smoke
-          path: artifacts/pixel-grid-test
+          # Publish only the solo snapshots. Keep room invites and failure
+          # traces (which can include WebSocket frames) out of public artifacts.
+          path: artifacts/pixel-grid-test/e2e/*.png
           if-no-files-found: ignore
           retention-days: 7
