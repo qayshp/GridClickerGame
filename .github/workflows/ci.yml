@@ -73,6 +73,8 @@ jobs:
           exit 1
 
       - name: Build deployable bundle
+        env:
+          PIXEL_GRID_BUILD: ${{ github.sha }}
         run: bash deploy/sites/prepare.sh
 
       - name: Build the room server jar

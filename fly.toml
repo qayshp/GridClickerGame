@@ -1,6 +1,6 @@
 # Fly.io configuration for the Pixel Grid room server.
 #
-# This app exists in the `personal` Fly org (Qays Poonawala). If you rename it,
+# This app exists in the `qays-poonawala` Fly org (Qays Poonawala). If you rename it,
 # create the new app on Fly first; GitHub Actions reads this file for the deploy
 # app name and the Pages server URL (`wss://<app>.fly.dev/ws`).
 app = "pixel-grid-rooms"

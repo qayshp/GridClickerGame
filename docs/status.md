@@ -19,27 +19,53 @@ Check [branches](https://github.com/qayshp/GridClickerGame/branches),
 [pulls](https://github.com/qayshp/GridClickerGame/pulls),
 [Actions](https://github.com/qayshp/GridClickerGame/actions) and
 [releases](https://github.com/qayshp/GridClickerGame/releases) again.
-On 2026-12-15 main was `39683c8`. No issues or GitHub releases were listed.
-Open PRs #1 and #3–11 were dependency updates only. Check manifest relevance
-and CI before adopting them. Main is the baseline over older Replit,
-subrepl and Freebuff branches.
+On 2026-12-21 main was `517eead` (16 Dec 2026, a docs-only handoff commit).
+No GitHub releases were listed. Open Dependabot PRs #1 and #3–11 were
+dependency updates only; issues #12–#16 track the follow-up work. Check
+manifest relevance and CI before adopting dependency PRs. Main is the
+baseline over older Replit, subrepl and Freebuff branches.
 
-## Evidence on 2026-12-15 (UTC)
+## Evidence on 2026-12-21 (UTC)
 
 - [CI on 39683c8](https://github.com/qayshp/GridClickerGame/actions/runs/49512103055)
   passed 38 shared JVM tests, 16 server tests including embedded sockets,
   client/server compilation and 18 solo Chromium checks (nine scenarios
-  across desktop and emulated phone). This excludes physical devices,
-  the full TypeScript build and authenticated saves.
-- [Pages](https://github.com/qayshp/GridClickerGame/actions/runs/49512387827)
-  and [Fly](https://github.com/qayshp/GridClickerGame/actions/runs/49512387755)
-  both completed deploy jobs for that SHA. Check job results, since a
-  successful preflight can skip deployment. No current browser cache,
-  installed build, Replit deployment or manual Sites revision is established.
+  across desktop and emulated phone).
+- [CI on 517eead](https://github.com/qayshp/GridClickerGame/actions/runs/49739162342)
+  failed on 2026-12-16: `scala` passed, but `browser` stopped at step 8
+  "Install Chromium" (exit 1). The deploy runs it triggered,
+  [49739354405 Fly](https://github.com/qayshp/GridClickerGame/actions/runs/49739354405)
+  and [49739354415 Pages](https://github.com/qayshp/GridClickerGame/actions/runs/49739354415),
+  were skipped because their job-level `if` required a successful CI
+  conclusion. On 2026-12-21 the failed job was re-run (attempt 2): both jobs
+  passed at 11:41 UTC, and the new deploy runs
+  [50792725490 Fly](https://github.com/qayshp/GridClickerGame/actions/runs/50792725490)
+  and [50792725497 Pages](https://github.com/qayshp/GridClickerGame/actions/runs/50792725497)
+  completed successfully for `517eead` (Pages published at 11:42:44 UTC; Fly
+  `/healthz` returned 200 with zero rooms at 11:56 UTC).
+- Before that re-deploy, the live deployments were from 15 Dec 2026 and served
+  a build of `39683c8`: Pages main.js was 842,871 bytes (sha256 `4cce58fb…`)
+  with `wss://pixel-grid-rooms.fly.dev/ws` baked in, and Fly was release 3 on
+  machine `85729d1c4d5748` (`wandering-dawn-5380`, `iad`, 256 MB), image
+  `deployment-01M9WHYDPYN0K60YMFZ8B5796S`, `/healthz` returning
+  `{"status":"ok","rooms":0,"connections":0,"players":0,"tickLagMs":0}` at
+  11:08 UTC. The Fly app is in the Qays Poonawala organization (slug
+  `qays-poonawala`). Neither build exposes a build SHA: no
+  `window.__pixelGridBuild` on the page and no `build` in `/healthz` yet.
+- **The Freebuff Sites copies are stale solo-only builds.** On 2026-12-21 both
+  https://pixel-grid-3q91gr.freebuff.site (307 to
+  https://gridclicker.freebuff.site) and
+  https://pixel-grid-3q91gr-preview.freebuff.site served the same old bundle:
+  `window.__pixelGridSolo = true`, main.js 821,477 bytes (sha256 `8f693b5b…`),
+  no room bar or multiplayer strings. They were published manually before
+  multiplayer; no workflow or CLI updates them.
 - The [live guest check](live-multiplayer-test.md) passed in two headless
-  contexts before those deployments. The preceding deployments were for
-  `8586b0e`, the last game change. Timing suggests that revision but the
-  browsers did not attest a SHA. This was a one-off check, not CI.
+  contexts on 15 Dec 2026 before those deployments. It was a one-off manual
+  check, not CI. The two-browser room flow is now automated in
+  [e2e/rooms.spec.ts](../e2e/rooms.spec.ts) (PR #18).
+- Not established: physical devices or the full TypeScript build. A Replit
+  deployment and authenticated saves were never verified; that legacy stack
+  is retired in #15 (PR #20).
 
 ## Pick a task
 

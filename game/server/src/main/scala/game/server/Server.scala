@@ -35,7 +35,7 @@ object Server extends IOApp:
     for
       registry <- RoomRegistry(cfg.rooms)
       _ <- IO.println(
-             s"Starting Pixel Grid room server on port ${cfg.port} (${cfg.rooms.tickRate} Hz, ${cfg.rooms.maxPlayers} players per room)"
+             s"Starting Pixel Grid room server on port ${cfg.port} (${cfg.rooms.tickRate} Hz, ${cfg.rooms.maxPlayers} players per room, build ${registry.build})"
            )
       _ <- registry.runLoops
       _ <- EmberServerBuilder.default[IO]

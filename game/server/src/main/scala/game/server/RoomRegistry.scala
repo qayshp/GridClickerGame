@@ -38,7 +38,8 @@ final case class RoomHealth(
   rooms: Int,
   connections: Int,
   players: Int,
-  tickLagMs: Long
+  tickLagMs: Long,
+  build: String = "unknown"
 ) derives ReadWriter
 
 /**
@@ -306,7 +307,8 @@ final class RoomRegistry private (
   lastTickMsRef: Ref[IO, Long],
   settings: RoomSettings,
   clock: IO[Long],
-  log: String => IO[Unit]
+  log: String => IO[Unit],
+  val build: String
 ):
   /** Callers must hold `createMutex`, so joins and idle drops never overtake each other. */
   private def getOrCreateLocked(code: String): IO[Room] =
@@ -384,7 +386,7 @@ final class RoomRegistry private (
       entries <- roomsRef.get
       counts  <- entries.values.toList.traverse(_.room.healthCounts)
       lag     <- lastTickMsRef.get
-    yield RoomHealth("ok", entries.size, counts.map(_._1).sum, counts.map(_._2).sum, lag)
+    yield RoomHealth("ok", entries.size, counts.map(_._1).sum, counts.map(_._2).sum, lag, build)
 
   /** Start the shared 1 Hz tick and the 5 s housekeeping loop. */
   def runLoops: IO[Unit] =
@@ -394,13 +396,18 @@ final class RoomRegistry private (
     yield ()
 
 object RoomRegistry:
+  /** Build stamp from the environment, passed as a Docker build argument on deploy. */
+  val defaultBuild: String =
+    sys.env.get("PIXEL_GRID_BUILD").map(_.trim).filter(_.nonEmpty).getOrElse("unknown")
+
   def apply(
     settings: RoomSettings = RoomSettings(),
     clock: IO[Long] = IO.realTime.map(_.toMillis),
-    log: String => IO[Unit] = (line: String) => IO.println(line)
+    log: String => IO[Unit] = (line: String) => IO.println(line),
+    build: String = defaultBuild
   ): IO[RoomRegistry] =
     for
       rooms <- Ref.of[IO, Map[String, RoomEntry]](Map.empty)
       mutex <- Mutex[IO]
       lag   <- Ref.of[IO, Long](0L)
-    yield new RoomRegistry(rooms, mutex, lag, settings, clock, log)
+    yield new RoomRegistry(rooms, mutex, lag, settings, clock, log, build)

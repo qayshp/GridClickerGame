@@ -173,7 +173,7 @@ Run each block from the root, with separate terminals for services.
 For guest rooms leave ALLOWED_ORIGINS unset locally, start the game
 server and frontend, then visit http://localhost:24402/ in two independent
 browser contexts using the same invite. Check http://localhost:9000/healthz
-for status and counts. Use a trusted network because Vite binds all interfaces. The optional auth probe can fail in guest mode.
+for status, counts and the build stamp. Use a trusted network because Vite binds all interfaces. The optional auth probe can fail in guest mode.
 
 **Compile the Scala code:**
 ```bash
@@ -228,16 +228,21 @@ cd game && sbt server/assembly
 # game/server/target/pixel-grid-server.jar
 ```
 
-GitHub Actions runs `sharedJVM/test` and `server/test`, compiles the client and server, builds the deployable static bundle with `deploy/sites/prepare.sh`, and runs a headless browser smoke suite against that bundle on every push and pull request (`.github/workflows/ci.yml`). Each gameplay change ships with rule-level tests, and the CI job is the gate for the branch. The browser suite covers solo play; the room server flow is covered by the socket integration test.
+GitHub Actions runs `sharedJVM/test` and `server/test`, compiles the client and server, builds the deployable static bundle with `deploy/sites/prepare.sh`, builds the room server jar, and runs a headless browser suite against that bundle on every push and pull request (`.github/workflows/ci.yml`). Each gameplay change ships with rule-level tests, and the CI job is the gate for the branch. The browser suite covers solo play in `e2e/pixel-grid.spec.ts` and, when the room server jar exists, the two-browser room flow in `e2e/rooms.spec.ts` (desktop project only).
 
-Keep port 4173 free to avoid reusing a stale local server. On Linux CI uses
+Keep port 4173 free to avoid reusing a stale local server, and port 9000 free
+for the room server the room spec starts. On Linux CI uses
 `pnpm exec playwright install --with-deps chromium` for browser libraries.
-The browser suite drives the real solo build at phone (390×844) and desktop
+The solo suite drives the real build at phone (390×844) and desktop
 (1280×900) sizes: solo start, steering, keyboard and touch dash cooldowns, shop,
-prestige, autosave/resume, fog, portals and pause. It writes screenshots to `artifacts/pixel-grid-test/e2e`, which CI
-uploads as the `pixel-grid-smoke` artifact. Run it locally with:
+prestige, autosave/resume, fog, portals and pause. The room spec drives two
+browser contexts through create, invite copy, join, shared ticks, steering,
+refresh, socket-loss reconnect, host-only reset and gifts. It is skipped with a
+reason when the jar is missing. Screenshots go to `artifacts/pixel-grid-test/e2e`, which CI
+uploads as the `pixel-grid-smoke` artifact. Run the suite locally with:
 
 ```bash
+(cd game && sbt server/assembly)        # room server jar for e2e/rooms.spec.ts
 PIXEL_GRID_WS= BASE_PATH=/ bash deploy/sites/prepare.sh
 pnpm exec playwright install chromium   # once
 pnpm exec playwright test
@@ -268,14 +273,19 @@ No server or database is required.
   at preflight. The workflow bakes the room server URL into the page: it
   uses the repository variable `PIXEL_GRID_WS` when set, otherwise
   `wss://<app>.fly.dev/ws` from `fly.toml` (or the `FLY_APP_NAME` variable).
-  If that server is not reachable, a plain visit still plays solo. With a
-  custom domain, build with `BASE_PATH=/` instead. To republish without a new
-  commit, re-run the latest `Deploy to GitHub Pages` run from the Actions tab.
+  If that server is not reachable, a plain visit still plays solo. The workflow
+  also passes the tested commit SHA as `PIXEL_GRID_BUILD`; `prepare.sh` stamps
+  it into the page as `window.__pixelGridBuild` and the footer shows its short
+  form. With a custom domain, build with `BASE_PATH=/` instead. To republish
+  without a new commit, re-run the latest `Deploy to GitHub Pages` run from
+  the Actions tab.
 - **Room server (Fly.io, from Actions):** after CI passes on `main`,
   `.github/workflows/deploy-fly.yml` builds `game/server/target/pixel-grid-server.jar`
-  with `sbt server/assembly` and runs `flyctl deploy --remote-only --ha=false`
+  with `sbt server/assembly` and runs
+  `flyctl deploy --remote-only --ha=false --build-arg PIXEL_GRID_BUILD=<tested sha>`
   against the existing Fly app named in `fly.toml`, using
-  `game/server/Dockerfile`. It deploys one always-on 256 MB machine in the
+  `game/server/Dockerfile`. The build argument is stored in the image
+  environment, so `/healthz` reports it as `build`. It deploys one always-on 256 MB machine in the
   region set by `primary_region` (default `iad`). Rooms live in that process's
   memory, so never scale this app above one machine; each deploy or restart
   starts with empty rooms. Create the Fly app before the first deploy; the
@@ -284,20 +294,22 @@ No server or database is required.
 
   The December 2026 deployment targeted `pixel-grid-rooms` at
   https://pixel-grid-rooms.fly.dev (one started 256 MB machine in `iad`, in the
-  `personal` organization). The repository secret `FLY_API_TOKEN` holds an
-  app-scoped deploy token, so a successful main build can redeploy the
-  server and republish Pages. `fly.toml` is the single source for the app
-  name, region and the Pages server URL (`wss://pixel-grid-rooms.fly.dev/ws`).
+  Qays Poonawala organization, slug `qays-poonawala`). The repository secret
+  `FLY_API_TOKEN` holds an app-scoped deploy token, so a successful main build
+  can redeploy the server and republish Pages. `fly.toml` is the single source
+  for the app name, region and the Pages server URL
+  (`wss://pixel-grid-rooms.fly.dev/ws`).
 
   To rotate the token, create a new app-scoped deploy token with
   `fly tokens create deploy -a pixel-grid-rooms -x 8760h` (or use the Tokens
   page in the Fly dashboard) and replace the `FLY_API_TOKEN` repository secret
   in **Settings → Secrets and variables → Actions**. The Fly workflow skips
-  with a notice if the secret is missing.
+  with a warning annotation if the secret is missing.
 
   Open `https://pixel-grid-rooms.fly.dev/healthz` to check the server; it
-  returns JSON with `status: "ok"`, `rooms`, `connections`, `players` and
-  `tickLagMs`. The Pages site at https://qayshp.github.io/GridClickerGame/
+  returns JSON with `status: "ok"`, `rooms`, `connections`, `players`,
+  `tickLagMs` and `build` (the `PIXEL_GRID_BUILD` value baked into the image,
+  or `unknown`). The Pages site at https://qayshp.github.io/GridClickerGame/
   connects to this server; copy an invite link and join it from a second
   browser.
 
@@ -311,14 +323,28 @@ No server or database is required.
   The server needs no database for guest rooms. In-memory rooms use the
   `/ws?room=CODE` WebSocket endpoint; Fly terminates TLS and the page uses
   `wss://`.
-- **Freebuff Sites copy:** https://gridclicker.freebuff.site (preview:
-  https://pixel-grid-3q91gr-preview.freebuff.site) serves the same bundle with
-  the worker in `deploy/sites/`. Freebuff Sites has no CLI or token for GitHub
-  Actions, so CI cannot update it: run `deploy/sites/prepare.sh` and republish
-  from a Freebuff chat with the Sites tools. By default that bundle is
-  solo-only; set `PIXEL_GRID_WS=wss://<app>.fly.dev/ws` when running
-  `prepare.sh` to connect it to the Fly room server, and keep the Freebuff
-  Sites origin in `ALLOWED_ORIGINS`.
+- **Verify a deployment:** `.github/workflows/verify-deploy.yml` runs
+  `node scripts/verify-deploy.mjs` after a Pages or Fly deploy workflow
+  finishes on `main`, and can be started by hand from the Actions tab. It
+  checks that the live page has `window.__pixelGridBuild`, bakes the expected
+  room server URL (`window.__pixelGridWs`) and is not solo-only, and that the
+  room server's `/healthz` reports the same commit as `build`. The job retries
+  for a few minutes while the other deploy finishes. Run it locally with
+  `EXPECTED_SHA=<full sha> node scripts/verify-deploy.mjs`; leave
+  `EXPECTED_SHA` unset to only require that both live deployments agree. The
+  workflow dispatch input `expected_sha` works the same way. Without a build
+  stamp (deployments from before this change) the check fails.
+- **Freebuff Sites copies are stale solo-only builds:**
+  https://pixel-grid-3q91gr.freebuff.site redirects (307) to
+  https://gridclicker.freebuff.site, and the preview is
+  https://pixel-grid-3q91gr-preview.freebuff.site. Both still serve the same
+  manually published bundle from before multiplayer: `window.__pixelGridSolo = true`,
+  no baked room server URL and no room bar. Freebuff Sites has no CLI or token
+  for GitHub Actions, so CI cannot update it. To refresh, build with
+  `PIXEL_GRID_WS=wss://pixel-grid-rooms.fly.dev/ws bash deploy/sites/prepare.sh`
+  (add `PIXEL_GRID_BUILD=<sha>` to stamp it) and republish from a Freebuff
+  chat with the Sites tools; keep the Freebuff Sites origins in
+  `ALLOWED_ORIGINS`.
 - **Multiplayer plan:** [docs/multiplayer-plan.md](docs/multiplayer-plan.md)
   covers rooms, reconnect, the protocol and the host choice.
 - **Connecting the static page to a separate game server:** builds can bake in
