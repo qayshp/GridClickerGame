@@ -1,7 +1,7 @@
 # Pixel Grid Game
 
-Contributors and agents start with [status and next work](docs/status.md),
-[project rules](AGENTS.md) and [local development](#development).
+Contributors and agents: first check [which branch is current and what is live](docs/status.md),
+then [project rules](AGENTS.md) and [local development](#development).
 See the [multiplayer plan](docs/multiplayer-plan.md) for design tradeoffs.
 
 A cooperative/competitive real-time pixel art game built with **Scala.js** (frontend) and **http4s + Cats Effect** (backend), running over WebSockets. The simulation is shared Scala code, so the same rules also run in the browser for solo practice when no server is reachable.
@@ -19,7 +19,7 @@ Players auto-move every second, but you can take the wheel at any time. Your goa
 | Arrow keys / WASD | Steer in that direction (overrides auto-pilot for 4 seconds) |
 | Click / tap a cell | Steer toward that cell |
 | Swipe on the board | Steer in the swipe direction |
-| Space | Dash up to 3 cells, eating what you cross and phasing through monsters (8 s cooldown) |
+| Space / touch Dash button | Dash up to 3 cells, eating what you cross and phasing through monsters (8 ticks) |
 
 Leave the board alone and the auto-pilot (or Pathfinder, if owned) takes over again.
 
@@ -34,7 +34,9 @@ When the page is built with a room server (see [Deployment](#deployment)), a pla
 - Rooms live in the server's memory. A server restart or deploy resets live rooms.
 - If no room server can be reached, a plain visit falls back to solo practice, including the saved-run prompt when a run exists. An invite link shows **Play solo** instead of switching silently, and a full room or a bad code shows an error with the same button. **Play solo** uses the same solo flow and offers any saved run.
 
-For inspecting a static build at a later state, solo practice accepts `?debugTick=662`, `?debugPoints=600` and `?debugAt=4,4`; the latest frame is exposed as `window.__pixelGridState` (JSON). These hooks only run in the local solo simulation.
+For testing solo practice, use `?debugTick=662`, `?debugPoints=600` or
+`?debugAt=4,4`. These overrides are solo-only. Both modes expose the latest
+frame as `window.__pixelGridState` (JSON); keep real room data private.
 
 In solo practice the controls row adds **Pause** (or the P key) and a **1×/2×/3×** speed toggle, plus a sound on/off switch. Eating, hits and new waves play short synthesized blips, and hits flash the board red.
 
@@ -105,7 +107,7 @@ The browser keeps your five best runs (name, points and wave) in local storage. 
 
 ### Co-op support
 
-- **Gift** — the gift button sends 5 of your points to the lowest-scoring player, who receives 8. There is a 10-second cooldown. It works in solo too, so you can top up a struggling bot.
+- **Gift** — spend 5 points to give the lowest-scoring online teammate 8. The cooldown is 10 ticks (10 seconds at normal speed). In solo you can help a bot.
 - **Guard** — if a teammate is standing next to you when a monster hits, the damage is halved, your combo survives, and every adjacent teammate earns 2 points.
 
 ### Prestige
@@ -150,19 +152,21 @@ The **⟳ Reset Game** button (below the leaderboard) resets all players' scores
 | Shared simulation | Scala 3 `shared` module (waves, combos, upgrades) |
 | Build | SBT + pnpm monorepo |
 
-Play is guest-only: no account, API server or database is needed. The old
-Replit/Express/Postgres sign-in stack was retired; solo saves stay in the
-browser's local storage.
+Play is guest-only: no account, separate API or database is needed. Solo
+saves stay in this browser's local storage, not in the room server.
 
 ---
 
 ## Development
 
 ### Prerequisites
-Use JDK 21 (CI uses Temurin), sbt (project pins 1.10.11), Node 22,
+Use JDK 21 (CI uses Temurin), sbt (project pins 1.10.11), Node 22.12+ (22.x),
 pnpm 10.34.9, Bash and Python 3 (Playwright server). Allow network access
 for dependencies. From a clean clone run `pnpm install --frozen-lockfile`.
 The preinstall script removes npm and Yarn lockfiles. Use pnpm only.
+Check `java -version`, `node --version` and `pnpm --version` in your shell.
+The first sbt run may take minutes to download dependencies. No cloud
+account, device, browser profile or private file is required.
 
 ### Build & Run
 
@@ -170,7 +174,9 @@ Run each block from the root, with separate terminals for services.
 For guest rooms leave ALLOWED_ORIGINS unset locally, start the game
 server and frontend, then visit http://localhost:24402/ in two independent
 browser contexts using the same invite. Check http://localhost:9000/healthz
-for status, counts and the build stamp. Use a trusted network because Vite binds all interfaces.
+for status, counts and the build stamp. Use a trusted network: both Vite
+and the JVM bind all interfaces. The JVM defaults to 8081; use 9000 to
+match Vite and the browser tests.
 
 **Compile the Scala code:**
 ```bash
@@ -182,7 +188,9 @@ cd game && sbt "client/fastLinkJS; server/compile"
 cd game && SCALA_PORT=9000 sbt "server/run"
 ```
 
-A local page opened through Vite creates a room and writes `?room=CODE` into the address bar. Open the copied invite link in a second browser window to join the same board. The room server logs joins, leaves, reconnects and host changes by room code and anonymous player id, never by IP.
+A Vite page writes `?room=CODE` after joining. Use a separate browser
+profile for the copied invite. Don't share raw server logs: they include
+room codes and player or connection IDs.
 
 **Start the frontend** (Vite, port 24402):
 ```bash
@@ -196,8 +204,10 @@ After recompiling Scala.js, the Vite dev server picks up the new JS automaticall
 pnpm --filter @workspace/pixel-game build
 ```
 
-The production build runs the optimized Scala.js linker before Vite, so it is
-self-contained on a fresh checkout.
+This runs the optimized Scala.js linker before Vite. For a **static** build
+use the preparation script below: it also selects solo or a room URL, stamps
+the build and removes the source map. The raw Vite build tries same-origin
+`/ws` without these settings.
 
 ### Tests
 
@@ -230,20 +240,57 @@ The solo suite drives the real build at phone (390×844) and desktop
 prestige, autosave/resume, fog, portals and pause. The room spec drives two
 browser contexts through create, invite copy, join, shared ticks, steering,
 refresh, socket-loss reconnect, host-only reset and gifts. It is skipped with a
-reason when the jar is missing. Screenshots go to `artifacts/pixel-grid-test/e2e`, which CI
-uploads as the `pixel-grid-smoke` artifact. Run the suite locally with:
+reason when the jar is missing. CI uploads only solo PNGs from
+`artifacts/pixel-grid-test/e2e` as `pixel-grid-smoke` (7 days). Do not
+publish the sibling failure traces. From the root, run:
 
 ```bash
-(cd game && sbt server/assembly)        # room server jar for e2e/rooms.spec.ts
+unset ALLOWED_ORIGINS
+(cd game && sbt -batch sharedJVM/test server/test client/compile server/compile server/assembly)
 PIXEL_GRID_WS= BASE_PATH=/ bash deploy/sites/prepare.sh
 pnpm exec playwright install chromium   # once
-pnpm exec playwright test
+CI=1 pnpm exec playwright test --retries=0
 ```
 
-Run `pnpm build` from the repository root to validate TypeScript, build both
-services, link the Scala.js client, and compile the Scala server. On a 4 GB
+Expect both browser projects and one desktop room test, **no skips**.
+`CI=1` prevents reusing another server. The tests use a solo bundle with
+a loopback `?ws=` override only for the room flow. Rerun the assembly and
+preparation steps after source changes; an existing jar may be stale.
+
+Run `pnpm build` separately from the root to typecheck the shell, link the
+Scala.js client and compile the Scala server. Run it **before** static
+preparation; it overwrites the prepared bundle. On a 4 GB
 machine, stop the game server first: the Scala.js linker and a running JVM
 together can exceed available memory.
+
+### Local marker check
+
+Optional, after assembling the jar. Use a clean checkout and a trusted
+local network. From the root, in separate terminals with the **same**
+`PIXEL_GRID_BUILD` (full output of `git rev-parse HEAD`):
+
+```sh
+export PIXEL_GRID_BUILD="$(git rev-parse HEAD)"
+PIXEL_GRID_WS=ws://127.0.0.1:9000/ws BASE_PATH=/ bash deploy/sites/prepare.sh
+python3 -m http.server 4173 --bind 127.0.0.1 --directory artifacts/pixel-game/dist/public
+```
+
+```sh
+unset ALLOWED_ORIGINS
+PIXEL_GRID_BUILD="$(git rev-parse HEAD)" SCALA_PORT=9000 java -jar game/server/target/pixel-grid-server.jar
+```
+
+In a third terminal override **all** endpoints so nothing targets production:
+
+```sh
+PAGES_URL=http://127.0.0.1:4173/ ROOM_HEALTH_URL=http://127.0.0.1:9000/healthz \
+EXPECTED_WS=ws://127.0.0.1:9000/ws EXPECTED_SHA="$(git rev-parse HEAD)" \
+VERIFY_ATTEMPTS=1 node scripts/verify-deploy.mjs
+```
+
+Expect exit 0; substituting a different full SHA should give exit 1.
+Stop both servers with Ctrl-C. Rerun the solo preparation in [Tests](#tests)
+before browser tests; this bundle opens rooms by default.
 
 ### Solo practice
 
@@ -255,6 +302,12 @@ a refresh offers to resume the same wave, score, upgrades and objectives.
 No server or database is required.
 
 ### Deployment
+
+These are the workflows in **this checkout**. Check [current deployment
+evidence](docs/status.md#what-is-live) before assuming they run on main.
+Obtain owner approval before merging to main, redeploying, changing
+secrets or publishing a manual copy. Even a documentation push to main
+can clear live rooms. A non-main branch runs CI without these deployments.
 
 - **Static client (GitHub Pages, from Actions):** after CI passes on `main`,
   `.github/workflows/deploy-pages.yml` builds the tested commit with
@@ -282,66 +335,37 @@ No server or database is required.
   memory, so never scale this app above one machine; each deploy or restart
   starts with empty rooms. Create the Fly app before the first deploy; the
   workflow deploys an existing app and does not create one.
-- **Fly.io setup for this repository:**
-
-  The December 2026 deployment targeted `pixel-grid-rooms` at
-  https://pixel-grid-rooms.fly.dev (one started 256 MB machine in `iad`, in the
-  Qays Poonawala organization, slug `qays-poonawala`). The repository secret
-  `FLY_API_TOKEN` holds an app-scoped deploy token, so a successful main build
-  can redeploy the server and republish Pages. `fly.toml` is the single source
-  for the app name, region and the Pages server URL
-  (`wss://pixel-grid-rooms.fly.dev/ws`).
-
-  To rotate the token, create a new app-scoped deploy token with
-  `fly tokens create deploy -a pixel-grid-rooms -x 8760h` (or use the Tokens
-  page in the Fly dashboard) and replace the `FLY_API_TOKEN` repository secret
-  in **Settings → Secrets and variables → Actions**. The Fly workflow skips
-  with a warning annotation if the secret is missing.
-
-  Open `https://pixel-grid-rooms.fly.dev/healthz` to check the server; it
-  returns JSON with `status: "ok"`, `rooms`, `connections`, `players`,
-  `tickLagMs` and `build` (the `PIXEL_GRID_BUILD` value baked into the image,
-  or `unknown`). The Pages site at https://qayshp.github.io/GridClickerGame/
-  connects to this server; copy an invite link and join it from a second
-  browser.
-
-  If you use another Fly app or org, create the app on Fly first (dashboard,
-  Fly plugin, or `fly apps create <app> --org <org>`), change `app` and
-  `primary_region` in `fly.toml`, and add any custom web origin to
-  `ALLOWED_ORIGINS` in the `[env]` section. Optional repository variables
-  `FLY_APP_NAME` (deploy target) and `PIXEL_GRID_WS` (page server URL) override
-  the values from `fly.toml`; leave them unset to keep one source of truth.
-
-  The server needs no database for guest rooms. In-memory rooms use the
-  `/ws?room=CODE` WebSocket endpoint; Fly terminates TLS and the page uses
-  `wss://`.
-- **Verify a deployment:** `.github/workflows/verify-deploy.yml` runs
-  `node scripts/verify-deploy.mjs` after a Pages or Fly deploy workflow
-  finishes on `main`, and can be started by hand from the Actions tab. It
-  checks that the live page has `window.__pixelGridBuild`, bakes the expected
-  room server URL (`window.__pixelGridWs`) and is not solo-only, and that the
-  room server's `/healthz` reports the same commit as `build`. The job retries
-  for a few minutes while the other deploy finishes. Run it locally with
-  `EXPECTED_SHA=<full sha> node scripts/verify-deploy.mjs`; leave
-  `EXPECTED_SHA` unset to only require that both live deployments agree. The
-  workflow dispatch input `expected_sha` works the same way. Without a build
-  stamp (deployments from before this change) the check fails.
-- **Freebuff Sites copies are stale solo-only builds:**
-  https://pixel-grid-3q91gr.freebuff.site redirects (307) to
-  https://gridclicker.freebuff.site, and the preview is
-  https://pixel-grid-3q91gr-preview.freebuff.site. Both still serve the same
-  manually published bundle from before multiplayer: `window.__pixelGridSolo = true`,
-  no baked room server URL and no room bar. Freebuff Sites has no CLI or token
-  for GitHub Actions, so CI cannot update it. To refresh, build with
-  `PIXEL_GRID_WS=wss://pixel-grid-rooms.fly.dev/ws bash deploy/sites/prepare.sh`
-  (add `PIXEL_GRID_BUILD=<sha>` to stamp it) and republish from a Freebuff
-  chat with the Sites tools; keep the Freebuff Sites origins in
-  `ALLOWED_ORIGINS`.
+- **Configuration and access:** [fly.toml](fly.toml) sets the defaults
+  for `pixel-grid-rooms` (Fly org `qays-poonawala`). The workflow needs the
+  app-scoped `FLY_API_TOKEN` repository secret. Request scoped access privately
+  from the maintainer. Use the Fly dashboard and GitHub Actions settings for
+  approved rotation; never put a token in an issue or build command.
+  `FLY_APP_NAME` overrides the target and `PIXEL_GRID_WS` overrides the public
+  socket URL. Check `ALLOWED_ORIGINS` and the verifier defaults if these change.
+  URLs are visible in HTML, logs and invites; use public endpoints without
+  credentials. Fly terminates TLS; production browsers use `wss://`.
+- **Verification:** [verify-deploy.yml](.github/workflows/verify-deploy.yml)
+  runs after each successful main deployment workflow (unless superseded)
+  or on manual dispatch. Inspect the actual `deploy` jobs: even a warning
+  followed by a skipped job can leave the parent workflow green. The verifier
+  retries while the other service updates. Check for **both** deployments
+  and the comparison step, not just a green workflow badge.
+  For a read-only check against the default public endpoints, set
+  `EXPECTED_SHA` to the full tested main commit and run
+  `node scripts/verify-deploy.mjs`. Without it this checks agreement, not
+  freshness. The script expects stamped builds and the configured socket;
+  unstamped releases will fail. It does not play a room or check cached JS.
+- **Manual static copies:** no repository workflow updates Freebuff Sites.
+  See [observed versions](docs/status.md#what-is-live). If approved, prepare
+  the bundle with `BASE_PATH=/`, `PIXEL_GRID_BUILD` set to the clean revision
+  and `PIXEL_GRID_WS=wss://pixel-grid-rooms.fly.dev/ws`. Publish the prepared
+  assets via the authorized host using [the manifest](deploy/sites/manifest.json);
+  verify the origin allowlist and the resulting page markers separately.
 - **Multiplayer plan:** [docs/multiplayer-plan.md](docs/multiplayer-plan.md)
   covers rooms, reconnect, the protocol and the host choice.
 - **Connecting the static page to a separate game server:** builds can bake in
   `PIXEL_GRID_WS` (see `deploy/sites/prepare.sh`) or you can append
-  `?ws=wss://your-host/ws` to the page URL; `?ws=` wins over the baked-in URL
+  `?ws=wss://your-host/ws` to the page URL; a valid override wins over the baked-in URL
   and also works on solo-only static builds. Add `&room=CODE` to join a
   specific room. Without a server URL the page plays solo exactly as before.
 
@@ -357,5 +381,5 @@ Historical planning estimates only. Confirm current pricing and account credits 
 | Render | Free tier sleeps; ≈ **$7/month** always-on |
 | Railway | **$5/month minimum** (usage can exceed it) |
 | Koyeb | Free tier with card, sleeps when idle |
-| Accounts and saved progress | Not implemented; would need an auth provider and PostgreSQL (free tier possible) |
+| Account-backed saves | Not implemented; authentication and storage choices remain open |
 | Custom domain | Optional, typically $10–15/year |

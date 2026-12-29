@@ -1,99 +1,140 @@
 # Continuing Pixel Grid
 
-## Establish the baseline
+## Start here
 
-From a clone with origin pointing to [upstream](https://github.com/qayshp/GridClickerGame),
-check for local work and drift before using this checkpoint.
+At the **2026-12-29 UTC** checkpoint, [main](https://github.com/qayshp/GridClickerGame/tree/main)
+was `517eead`. **`codex/unify-handoff` is the integration candidate**, not a
+release. It combines five development PRs and the two applicable dependency
+updates. Use that branch to continue the combined work while it remains
+unmerged. Compare with the last [deploy jobs](#what-is-live), not just
+the current tip of main. Check that `origin` is
+[upstream](https://github.com/qayshp/GridClickerGame) before fetching:
 
 ```sh
 git status -sb
-git fetch origin main
+git worktree list
+git remote
+git ls-remote --symref origin HEAD 'refs/heads/*'
+git fetch --no-prune origin '+refs/heads/*:refs/remotes/origin/*'
+git branch -avv
 git log --left-right --oneline HEAD...origin/main
-git log -1 origin/main
+git branch -r --contains ac3202e
 ```
 
-Preserve local work. For a separate clean baseline use
-`git worktree add --detach ../pixel-baseline origin/main` with an unused path.
-Check [branches](https://github.com/qayshp/GridClickerGame/branches),
-[issues](https://github.com/qayshp/GridClickerGame/issues),
-[pulls](https://github.com/qayshp/GridClickerGame/pulls),
-[Actions](https://github.com/qayshp/GridClickerGame/actions) and
-[releases](https://github.com/qayshp/GridClickerGame/releases) again.
-On 2026-12-21 main was `517eead` (16 Dec 2026, a docs-only handoff commit).
-No GitHub releases were listed. Open Dependabot PRs #1 and #3–11 were
-dependency updates only; issues #12–#16 track the follow-up work. Check
-manifest relevance and CI before adopting dependency PRs. Main is the
-baseline over older Replit, subrepl and Freebuff branches.
+A cached tracking ref can outlive a remote branch.
+Check [pulls](https://github.com/qayshp/GridClickerGame/pulls),
+[issues](https://github.com/qayshp/GridClickerGame/issues) and
+[Actions](https://github.com/qayshp/GridClickerGame/actions) for newer or
+squash-merged work. Preserve local changes. For a clean review use an unused
+path, e.g. `git worktree add --detach ../pixel-review origin/codex/unify-handoff`
+if still advertised. Follow [setup](../README.md#development) and
+[tests](../README.md#tests) in **that checkout**.
 
-## Evidence on 2026-12-21 (UTC)
+## What is combined
 
-- [CI on 39683c8](https://github.com/qayshp/GridClickerGame/actions/runs/49512103055)
-  passed 38 shared JVM tests, 16 server tests including embedded sockets,
-  client/server compilation and 18 solo Chromium checks (nine scenarios
-  across desktop and emulated phone).
+The PR heads below were open individually against `517eead`. They are
+ancestors of `ac3202e`; don't apply them a second time. Read follow-up
+comments and the actual diff if a PR description disagrees.
+
+| Area | Source and decision |
+|---|---|
+| CI and releases | [#17](https://github.com/qayshp/GridClickerGame/pull/17) retries Chromium installation and warns on skipped deploys. [#19](https://github.com/qayshp/GridClickerGame/pull/19) stamps client/server builds and compares them. [#21](https://github.com/qayshp/GridClickerGame/pull/21) updates Actions. |
+| Room tests | [#18](https://github.com/qayshp/GridClickerGame/pull/18) adds [two browser contexts](../e2e/rooms.spec.ts). The deterministic gift test moved to [RoomGiftSuite](../game/server/src/test/scala/game/server/RoomGiftSuite.scala) to avoid depending on the old storage API. |
+| Guest-only play | Per [decision #15](https://github.com/qayshp/GridClickerGame/issues/15), [#20](https://github.com/qayshp/GridClickerGame/pull/20) removes the disconnected Replit API, database, login and finally the storage hook (`9a21a79`). On main these still exist but do not save rooms. The combined registry also ignores legacy `Join.userId` on entry and resume; retain the wire field. |
+| Dependencies | [#6](https://github.com/qayshp/GridClickerGame/pull/6) source-map-js 1.2.2 and [#8](https://github.com/qayshp/GridClickerGame/pull/8) Vite 7.3.7 remain. The other eight open bumps target packages absent from this lockfile. Recheck [#16](https://github.com/qayshp/GridClickerGame/issues/16) against **main after adoption** before closing anything. |
+
+**Other work checked:** no unpublished source found in the two original local
+worktrees, stash or unreachable Git history. Ignored dependencies, builds,
+local metadata and browser outputs are not source. The Freebuff tip
+`39683c8` is in main; Replit `98ef224` has the same tree as `e9ee373`;
+subrepl `2dd11d1` differs from `41f75cd` only under generated targets.
+The old mockups were deliberately retired in `e69b59b`; use its parent for
+historical research. No reason to import those branches or generated files.
+This is not an inventory of other machines or private cloud workspaces.
+
+## Evidence for the candidate
+
+- **2026-12-29, `ac3202e`, local macOS arm64:** JDK 21.0.2, sbt 1.10.11,
+  Node 22.24.0, pnpm 10.34.9. Frozen install, `pnpm build`, both Scala
+  compiles, server assembly and static preparation passed. 38 shared JVM
+  and 18 server tests passed. Chromium headless: 19 passed without retries
+  (nine solo scenarios × desktop and emulated phone, one desktop room
+  scenario). The legacy-ID regression first failed on `c50d458` with
+  the new test, then passed after the registry fix.
+- Same revision, local requests: the prepared page and jar reported the
+  same full SHA. The [verifier](../scripts/verify-deploy.mjs) accepted
+  matching stamps with and without an expected SHA and rejected a wrong
+  expected SHA. A guest connected with the correct footer and no account
+  request. See [local marker check](../README.md#local-marker-check).
+  No hardware test, production rollout or load result implied.
+- **2026-12-29, `ac3202e`, [branch CI](https://github.com/qayshp/GridClickerGame/actions/runs/52633663359):**
+  both jobs passed (38 shared, 18 server, 19 browser); the smoke archive
+  contained only 21 PNGs. CI does not exercise production jobs on this branch.
+- **Local spot check, same revision:** in a fresh Chromium context open
+  `/?ws=ws://127.0.0.1:19090/ws` on the prepared local site with that socket
+  port **unused**. A solo run saved; reload offered resume. Adding
+  `&room=GAME42` showed **Play solo**; choosing it removed the room parameter
+  and offered resume. Non-WebSocket overrides can be ignored, so do not
+  use them to simulate a disconnected server. This check is not in CI.
+
+## What is live
+
+- **2026-12-29, public HTTP reads:** [Pages](https://qayshp.github.io/GridClickerGame/)
+  had the Fly socket URL and room bar; [Fly health](https://pixel-grid-rooms.fly.dev/healthz)
+  returned `ok`. Neither exposed a build SHA. **Last successful deploy jobs:
+  `517eead`**, not proof of current bytes, a browser's cache or Fly machine
+  count. An authorized maintainer can check the app's release, image and
+  single running machine in the Fly dashboard, and the Pages deployment
+  and actual jobs in Actions. No GitHub [release](https://github.com/qayshp/GridClickerGame/releases)
+  or Git tag was listed.
 - [CI on 517eead](https://github.com/qayshp/GridClickerGame/actions/runs/49739162342)
-  failed on 2026-12-16: `scala` passed, but `browser` stopped at step 8
-  "Install Chromium" (exit 1). The deploy runs it triggered,
-  [49739354405 Fly](https://github.com/qayshp/GridClickerGame/actions/runs/49739354405)
-  and [49739354415 Pages](https://github.com/qayshp/GridClickerGame/actions/runs/49739354415),
-  were skipped because their job-level `if` required a successful CI
-  conclusion. On 2026-12-21 the failed job was re-run (attempt 2): both jobs
-  passed at 11:41 UTC, and the new deploy runs
-  [50792725490 Fly](https://github.com/qayshp/GridClickerGame/actions/runs/50792725490)
-  and [50792725497 Pages](https://github.com/qayshp/GridClickerGame/actions/runs/50792725497)
-  completed successfully for `517eead` (Pages published at 11:42:44 UTC; Fly
-  `/healthz` returned 200 with zero rooms at 11:56 UTC).
-- Before that re-deploy, the live deployments were from 15 Dec 2026 and served
-  a build of `39683c8`: Pages main.js was 842,871 bytes (sha256 `4cce58fb…`)
-  with `wss://pixel-grid-rooms.fly.dev/ws` baked in, and Fly was release 3 on
-  machine `85729d1c4d5748` (`wandering-dawn-5380`, `iad`, 256 MB), image
-  `deployment-01M9WHYDPYN0K60YMFZ8B5796S`, `/healthz` returning
-  `{"status":"ok","rooms":0,"connections":0,"players":0,"tickLagMs":0}` at
-  11:08 UTC. The Fly app is in the Qays Poonawala organization (slug
-  `qays-poonawala`). Neither build exposes a build SHA: no
-  `window.__pixelGridBuild` on the page and no `build` in `/healthz` yet.
-- **The Freebuff Sites copies are stale solo-only builds.** On 2026-12-21 both
-  https://pixel-grid-3q91gr.freebuff.site (307 to
-  https://gridclicker.freebuff.site) and
-  https://pixel-grid-3q91gr-preview.freebuff.site served the same old bundle:
-  `window.__pixelGridSolo = true`, main.js 821,477 bytes (sha256 `8f693b5b…`),
-  no room bar or multiplayer strings. They were published manually before
-  multiplayer; no workflow or CLI updates them.
-- The [live guest check](live-multiplayer-test.md) passed in two headless
-  contexts on 15 Dec 2026 before those deployments. It was a one-off manual
-  check, not CI. The two-browser room flow is now automated in
-  [e2e/rooms.spec.ts](../e2e/rooms.spec.ts) (PR #18).
-- Not established: physical devices or the full TypeScript build. A Replit
-  deployment and authenticated saves were never verified; that legacy stack
-  is retired in #15 (PR #20).
+  failed installing Chromium on Dec 16; [Fly](https://github.com/qayshp/GridClickerGame/actions/runs/49739354405)
+  and [Pages](https://github.com/qayshp/GridClickerGame/actions/runs/49739354415)
+  skipped. Attempt 2 passed Dec 21, followed by successful **deploy** jobs
+  for [Fly](https://github.com/qayshp/GridClickerGame/actions/runs/50792725490)
+  and [Pages](https://github.com/qayshp/GridClickerGame/actions/runs/50792725497).
+  This supersedes the earlier [39683c8 baseline](https://github.com/qayshp/GridClickerGame/actions/runs/49512103055).
+  The [Dec 15 live guest test](live-multiplayer-test.md) predates both.
+- **Manual copies:** [original URL](https://pixel-grid-3q91gr.freebuff.site)
+  redirects to [Freebuff Sites](https://gridclicker.freebuff.site/).
+  Both that page and [preview](https://pixel-grid-3q91gr-preview.freebuff.site/)
+  still served solo-only HTML on Dec 29. Exact revisions unknown. No
+  scheduled publish; see [deployment](../README.md#deployment). CI runs
+  on branch pushes and PRs. Main CI completion triggers Pages and Fly;
+  the candidate adds verification after successful workflows. No cron in
+  these repository workflows.
 
-## Pick a task
+## Where to resume
 
-Follow [setup and tests](../README.md#development). No account, special
-hardware or production access is needed for local gameplay checks.
+- **Integration:** compare against current main, recheck branch CI and the
+  [individual reviews](https://github.com/qayshp/GridClickerGame/pulls).
+  Get owner approval before landing: a main push can reset rooms. After an
+  authorized rollout check both deploy jobs, the expected full SHA on
+  both endpoints and the socket URL ([#12](https://github.com/qayshp/GridClickerGame/issues/12)).
+  Verify skip warnings on a real skipped run ([#13](https://github.com/qayshp/GridClickerGame/issues/13)).
+  Refreshing or retiring the manual copies is a separate owner decision.
+- **Independent work:** [client](../game/client/src/main/scala/game/client)
+  → [shared rules and protocol](../game/shared/src/main/scala/game/shared)
+  → [room server](../game/server/src/main/scala/game/server). A useful
+  follow-up to [#14](https://github.com/qayshp/GridClickerGame/issues/14)
+  is to automate the local fallback checks above, then stop a disposable
+  JVM during play. Expect reconnect and a solo offer on retry exhaustion.
+  Reusing a code after restart must not imply recovery of the old room.
+  See [load targets and open
+  options](multiplayer-plan.md#12-test-plan); no priority assigned.
+- **Avoid false positives:** Chromium offline mode did not close an existing
+  socket; close the test socket explicitly. Check identity and player count,
+  not exact scores across ticks. A full outbox must admit a close marker by
+  dropping a frame (`8586b0e`); check presence, not final position
+  (`91d02bb`), and confirm actual socket closure.
 
-- **Solo or rules** — trace [Main and SoloGame](../game/client/src/main/scala/game/client)
-  to [GameState, Rules and Objectives](../game/shared/src/main/scala/game/shared).
-  Solo saves locally. Check reset, reload and resume with a fresh browser
-  profile and [solo scenarios](../e2e/pixel-grid.spec.ts).
-- **Rooms** — trace RoomClient and RoomBar through Protocol to
-  [Server, Guards and RoomRegistry](../game/server/src/main/scala/game/server).
-  Rooms are ephemeral, with per-tab resume tokens. Solo saves stay in browser
-  local storage. The legacy Replit/Express/Postgres/auth stack, its client
-  login UI and the `PlayerStore`/save-load hook are retired; rooms stay in
-  memory and the protocol keeps `Join.userId` for compatibility only. The old
-  cleanup (`e69b59b`) predates rooms.
-- **Next check for rooms** — extend the committed
-  [two-browser room test](../e2e/rooms.spec.ts) with the remaining
-  [live two-context flow](live-multiplayer-test.md) pieces: offline solo
-  fallback and reconnect after a server restart. Keep existing solo cases
-  independent. For queue tests check marker presence, not ordering
-  (`91d02bb`). Full queues must still admit close by dropping an old frame
-  (`8586b0e`). Verify actual closure too. Load and failure checks stay open;
-  see [milestones and outstanding checks](multiplayer-plan.md#11-milestones).
+## Refresh the handoff
 
-See [milestones and outstanding checks](multiplayer-plan.md#11-milestones)
-for load targets, failure recovery and optional UI work. Run fault and
-load experiments locally. Owner decisions remain on persistence across
-deploys, signed-in saves, cap changes and regional expansion. No additional
-region can safely share rooms without routing or shared state.
+At milestones use the [review standard](https://gist.github.com/qayshp/0238dd40b2e951c3fa985c6e8af80c61)
+as a checklist. Compare worktrees, ignored files, stash, current remote
+heads and PR tips with source; distinguish equal trees from missing commits.
+Check links, a clean build, actual job logs, deployments and manual copies.
+Review author metadata, downloadable artifacts, logs and third-party data
+before publication; report unexpected exposure privately. Record dated
+evidence, gaps and the next acceptance check. Have a fresh reader try it
+from the README without prior chat. Routine changes follow [AGENTS.md](../AGENTS.md).

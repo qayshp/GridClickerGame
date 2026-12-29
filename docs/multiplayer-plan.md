@@ -2,7 +2,7 @@
 
 See [status](status.md) for verification. Provider limits and prices below are historical design inputs, not current guarantees.
 
-Status: first stage built. Date: 2026-12-15.
+Original design: 2026-12-15. Implementation notes describe this checkout.
 Scope: real-time multiplayer for Pixel Grid on the JVM room server, with Fly.io for the server and GitHub Pages for the static client.
 
 ## 1. Goal
@@ -15,7 +15,7 @@ Let 2 to 8 players share one board at one tick per second.
 - A dropped player can return to the same run for five minutes.
 - The server is the only authority for state.
 - Solo practice stays as it is on static hosts.
-- No login is needed to play. Saved progress stays optional.
+- Guest play only. Solo autosaves locally; rooms do not survive a restart.
 
 Stage 1 is done when two real browsers play one room through a public
 WebSocket URL, a refresh returns the same player, and the room continues when
@@ -57,12 +57,12 @@ Built in this stage:
    CI passes on `main`, one workflow builds and deploys the jar to Fly.io and
    another builds and deploys the static client to GitHub Pages.
 
-The room flow was also checked locally in two headless Chromium pages against
+An earlier local check (revision not recorded) reported two headless Chromium pages against
 the fat jar: create and join by invite link, shared ticks and steering,
 host-only reset, copy invite link, refresh, reconnect after a server restart,
 and offline solo fallback. The committed two-browser test in CI now covers the
-main two-window flow; offline solo fallback and reconnect after a server
-restart were part of that local check only.
+main two-window flow, not restart or offline fallback. See the [dated local
+fallback result](status.md#evidence-for-the-candidate).
 
 Still open: a load test, the gift target picker, ping display, and saved
 progress across restarts.
@@ -88,8 +88,8 @@ progress across restarts.
 | B. Browser host | One tab runs `GameState`; peers use the Sites realtime bus | $0 | Host must stay open; host can cheat | Demo only |
 | C. Worker ticks | Worker catches up the state on each message, stores it in D1 | $0 | No timer; write quota; races | Rejected |
 
-Decision: build **Option A** on Fly.io. Keep the browser-host idea as a free
-demo, not as ranked play.
+Decision: build **Option A** on Fly.io. A browser-host demo was an idea,
+not a second supported implementation.
 
 ## 5. Target architecture
 
@@ -142,9 +142,10 @@ Stage 1 uses invite links only. There is no public room and no code-entry box.
    query string and `Join.room`.
 5. If the room is full, invalid, or the version is wrong, the client shows the
    server's error and offers **Play solo**.
-6. With no server URL, the page starts solo exactly as today. With a server URL
-   that cannot be reached (including a malformed `?ws=`), a plain visit falls
-   back to solo automatically and offers the saved-run prompt when a run exists;
+6. A prepared solo build starts solo unless overridden. Empty overrides and
+   values without a `ws://` or `wss://` prefix are ignored, so a configured
+   endpoint may still be used. If the selected URL fails construction or
+   connection, a plain visit falls back to solo and offers any saved run;
    an invite link shows **Play solo** unless the player explicitly chooses solo
    earlier. **Play solo** uses the same solo entry path, including the saved-run
    prompt, and clears `?room=` so a refresh is a plain visit again.
@@ -281,7 +282,7 @@ Implemented in two new files plus small hooks in `Main.scala`:
 
 Still open on the client: choosing a gift target from the player list (currently
 the lowest-scoring online teammate, as in solo), ping display, throttling `Dir`
-to once per 100 ms, and a dedicated browser test for two live tabs.
+to once per 100 ms. See §12 for the automated two-context test.
 
 ## 9. Fairness and safety
 
@@ -305,63 +306,23 @@ Host: **Fly.io**, one 256 MB `shared-cpu-1x` machine in `iad` (change
 avoid splitting rooms. Verify machine count after deployment. Fly terminates TLS; clients use
 `wss://`.
 
-Pipeline, all from GitHub Actions on `main` after CI passes:
-
-- **CI** (`.github/workflows/ci.yml`): runs `sbt "sharedJVM/test" "server/test"`,
-  compiles client and server, builds the static bundle and the room server jar,
-  then runs the solo browser suite and the two-browser room test against the
-  jar. No secrets needed.
-- **Deploy to Fly.io** (`.github/workflows/deploy-fly.yml`): triggered by
-  `workflow_run` of CI on `main`; checks that CI passed and tested the current
-  tip of `main`, and that `FLY_API_TOKEN` exists (otherwise skips with a
-  warning annotation); builds `server/assembly`; deploys with
-  `flyctl deploy --remote-only --ha=false --build-arg PIXEL_GRID_BUILD=<tested sha>`
-  to the existing app named in `fly.toml`. The app `pixel-grid-rooms` is live
-  in the `qays-poonawala` Fly org (Qays Poonawala, region `iad`), and
-  `fly.toml` is the single source for the app name, region and Pages server
-  URL. The repository secret `FLY_API_TOKEN` holds an app-scoped deploy token
-  (rotate with `fly tokens create deploy -a pixel-grid-rooms -x 8760h`). Create
-  a new app on Fly first if you rename it; the workflow does not create apps.
-- **Deploy to GitHub Pages** (`.github/workflows/deploy-pages.yml`): after CI
-  passes on `main`, builds with `BASE_PATH=/GridClickerGame/`, `PIXEL_GRID_WS`
-  set to the repository variable when present, otherwise
-  `wss://<app>.fly.dev/ws` from `fly.toml`/`FLY_APP_NAME`, and
-  `PIXEL_GRID_BUILD` set to the tested commit SHA. Publishes
-  `artifacts/pixel-game/dist/public` to GitHub Pages. Optional repository
-  variables: `FLY_APP_NAME`, `PIXEL_GRID_WS`.
-- **Build stamps:** `prepare.sh` injects `window.__pixelGridBuild` (and the
-  footer shows its short form) next to `window.__pixelGridWs` or
-  `window.__pixelGridSolo`; the server image carries `PIXEL_GRID_BUILD` in its
-  environment and reports it from `/healthz` as `build`.
-- **Verify deployments** (`.github/workflows/verify-deploy.yml`): runs
-  `node scripts/verify-deploy.mjs` after a Pages or Fly deploy workflow
-  completes on `main`, and can be dispatched by hand with an optional
-  `expected_sha`. The script checks `window.__pixelGridBuild`, the baked
-  `window.__pixelGridWs` and `/healthz`'s `build`; with `EXPECTED_SHA` both
-  deployments must report that commit, otherwise they must agree on a real
-  SHA. It retries for a few minutes so the other deploy can finish.
-- **FreeBuff Sites**: manual publish only (no CLI/token for Actions). The live
-  copies (https://pixel-grid-3q91gr.freebuff.site, which redirects to
-  https://gridclicker.freebuff.site, and
-  https://pixel-grid-3q91gr-preview.freebuff.site) are stale solo-only builds
-  published before multiplayer (`window.__pixelGridSolo = true`, no room URL,
-  no room bar). To refresh, run
-  `PIXEL_GRID_WS=wss://<app>.fly.dev/ws bash deploy/sites/prepare.sh` and
-  publish again from Freebuff Sites; keep its origin in `ALLOWED_ORIGINS`.
-
-Cost: about $2.19/month at 256 MB inside the $5 free usage allowance. 512 MB is
-about $3.69/month. One machine only for in-memory rooms.
+See [deployment instructions](../README.md#deployment) for build stamps,
+triggers, configuration and verification, and [status](status.md#what-is-live)
+for the actual published revisions. Pages and Fly update independently;
+keep old and new protocol peers compatible. Manual static copies are not
+updated by either workflow. Historical estimates are in the
+[hosting comparison](../README.md#hosting-costs).
 
 ## 11. Milestones
 
 | Milestone | Work | Status |
 |---|---|---|
 | M0 | Plan, host choice | done |
-| M1 | Room registry, cap, `Welcome`, room URL, `/healthz` | **built** — 13 registry tests + 3 socket tests |
+| M1 | Room registry, cap, `Welcome`, room URL, `/healthz` | **built** — registry and embedded socket suites |
 | M2 | Reconnect tokens, heartbeat timeout, away state | **built** — token/away/heartbeat tests pass |
 | M3 | `RoomClient`, `RoomBar`, invite link, reconnect banner | **built** (gift picker, ping, `Dir` throttle still open) |
 | M4 | Host reset, rate limits, idle GC, metrics | **built** server side — host transfer, rate limiter, idle GC, `/healthz` counters; no Prometheus metrics |
-| M5 | Docker + Fly deploy, CI integration test, links on both hosts | **live** — Dockerfile, `fly.toml`, Fly/Pages workflows, socket integration in CI; Fly app and Pages site deployed; no load test yet |
+| M5 | Docker + Fly deploy, CI integration test, links on both hosts | Pages and Fly previously deployed; [check actual revision](status.md#what-is-live). No load result yet. |
 | M6 (optional) | Sites presence/invites, saved progress | not started |
 
 ## 12. Test plan
@@ -370,7 +331,7 @@ Implemented now:
 
 - **Unit (munit, no sockets)** in `game/server/src/test/.../RoomRegistrySuite.scala`:
   room code rules, envelope round-trip, room separation, 9th-player refusal,
-  token reconnect and expiry, host-only reset, host transfer after grace,
+  token reconnect and expiry, ignored legacy user ID, host-only reset, host transfer after grace,
   host reassignment before an away host is evicted, heartbeat timeout, full
   outbox close, idle drop, rate limiter, origin policy.
 - **Socket integration** in `ServerSocketSuite.scala`: embedded Ember server on
@@ -399,8 +360,8 @@ Still to add:
 
 - **Load:** 8 players for 10 minutes; tick lag, frame size, memory, message
   rate. Target p95 tick lag under 200 ms.
-- **Failure:** kill the server mid-run; client shows the reconnect/error state
-  and offers solo (implemented in client logic, needs a live browser check).
+- **Failure:** stop a disposable local server mid-run. Check the retry banner
+  then solo offer if it stays down; a restarted server has no old room state.
 
 ## 13. Risks
 
@@ -421,7 +382,8 @@ Still to add:
 1. Should a room survive a deploy with a snapshot, or is a reset acceptable?
 2. Is an 8-player cap right for the 30×20 board and the 1 Hz tick?
 3. The first region is `iad`. Is there evidence for adding another?
-4. Do signed-in saves ship in M6, or later with a Postgres plan?
+4. Is account-backed saving worth a separate authentication design? It is
+   outside the guest-only scope of [#15](https://github.com/qayshp/GridClickerGame/issues/15).
 
 ## 15. First three steps
 
@@ -430,5 +392,4 @@ Still to add:
 2. Add the `Welcome`/`Error` envelope, `hostId` and reconnect tokens, keeping
    `ServerState` unchanged. — done.
 3. Add `RoomClient` and `RoomBar`, add a `Dockerfile` + `fly.toml`, deploy the
-   server, and connect Pages to Fly. — done for Pages. Manual Sites configuration
-   remains unverified; the live Sites copies are stale solo-only builds.
+   server, and connect Pages to Fly. — done for Pages. Manual copies are separate.
