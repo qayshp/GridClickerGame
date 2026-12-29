@@ -67,15 +67,24 @@ This is not an inventory of other machines or private cloud workspaces.
   expected SHA. A guest connected with the correct footer and no account
   request. See [local marker check](../README.md#local-marker-check).
   No hardware test, production rollout or load result implied.
-- **2026-12-29, `ac3202e`, [branch CI](https://github.com/qayshp/GridClickerGame/actions/runs/52633663359):**
-  both jobs passed (38 shared, 18 server, 19 browser); the smoke archive
-  contained only 21 PNGs. CI does not exercise production jobs on this branch.
-- **Local spot check, same revision:** in a fresh Chromium context open
+- **2026-12-29, branch CI:** [ac3202e](https://github.com/qayshp/GridClickerGame/actions/runs/52633663359)
+  and [77deacc](https://github.com/qayshp/GridClickerGame/actions/runs/52634467620)
+  both passed (38 shared, 18 server, 19 browser). The first smoke archive
+  contained only 21 PNGs. Branch CI does not exercise production jobs.
+- **Local spot check, `ac3202e`:** in a fresh Chromium context open
   `/?ws=ws://127.0.0.1:19090/ws` on the prepared local site with that socket
   port **unused**. A solo run saved; reload offered resume. Adding
   `&room=GAME42` showed **Play solo**; choosing it removed the room parameter
   and offered resume. Non-WebSocket overrides can be ignored, so do not
   use them to simulate a disconnected server. This check is not in CI.
+- **2026-12-29, local Chromium, `77deacc` (same code as `ac3202e`):**
+  two isolated browsers joined via the [Vite setup](../README.md#build--run).
+  Separately, with the [local stamped bundle](../README.md#local-marker-check)
+  and a fresh profile, stopping the disposable jar showed **Reconnecting**.
+  Restart during retries rejoined the same room code but the tick went
+  from 5 to 0: a new board, not a restored run. Leaving the jar down on
+  the second stop exposed **Play solo** after retries. Selecting it removed
+  the room parameter and started solo. No production room was involved.
 
 ## What is live
 
@@ -117,9 +126,9 @@ This is not an inventory of other machines or private cloud workspaces.
   → [shared rules and protocol](../game/shared/src/main/scala/game/shared)
   → [room server](../game/server/src/main/scala/game/server). A useful
   follow-up to [#14](https://github.com/qayshp/GridClickerGame/issues/14)
-  is to automate the local fallback checks above, then stop a disposable
-  JVM during play. Expect reconnect and a solo offer on retry exhaustion.
-  Reusing a code after restart must not imply recovery of the old room.
+  is to automate the local fallback and restart checks above. Own the
+  disposable JVM in the test; never stop an existing user's process.
+  Assert a fresh board after restart, not a fixed tick at observation time.
   See [load targets and open
   options](multiplayer-plan.md#12-test-plan); no priority assigned.
 - **Avoid false positives:** Chromium offline mode did not close an existing
