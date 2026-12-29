@@ -55,7 +55,7 @@ final class SoloSession(
   def start(): Unit =
     val boot =
       for
-        gs     <- GameState.make(PlayerStore.noop)
+        gs     <- GameState.make()
         frames <- gs.connect(connId)
         _      <- gs.handle(connId, ClientMsg.Join(playerName, connId, "", prestige))
         _      <- resume.fold(

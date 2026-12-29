@@ -131,8 +131,9 @@ Both windows received the reset frame within the same second.
 ## Errors and notes
 
 - No browser console errors or uncaught page errors occurred. The expected
-  `404` for `/api/auth/user` on the static Pages host was ignored because it is
-  how the client detects a guest session.
+  `404` for `/api/auth/user` on the static Pages host was ignored because it
+  was how the client detected a guest session at the time; the auth probe and
+  login UI have since been retired.
 - The test room was left to expire through the server's normal 10-minute idle
   cleanup after both windows closed. Rooms live in the Fly process memory, so
   a deploy or restart clears rooms.

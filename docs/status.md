@@ -78,11 +78,11 @@ hardware or production access is needed for local gameplay checks.
   profile and [solo scenarios](../e2e/pixel-grid.spec.ts).
 - **Rooms** — trace RoomClient and RoomBar through Protocol to
   [Server, Guards and RoomRegistry](../game/server/src/main/scala/game/server).
-  Rooms are ephemeral, with per-tab resume tokens. Neither rooms nor solo
-  uses GameApi for persistence. The [Replit stack](../replit.md) is optional.
-  Client-supplied identity is not proof of account ownership. Resolve server
-  authentication and verify production WebSocket routing before relying on
-  Replit for signed-in saves. The old cleanup (`e69b59b`) predates rooms.
+  Rooms are ephemeral, with per-tab resume tokens. Solo saves stay in browser
+  local storage. The legacy Replit/Express/Postgres/auth stack, its client
+  login UI and the `PlayerStore`/save-load hook are retired; rooms stay in
+  memory and the protocol keeps `Join.userId` for compatibility only. The old
+  cleanup (`e69b59b`) predates rooms.
 - **Next check for rooms** — extend the committed
   [two-browser room test](../e2e/rooms.spec.ts) with the remaining
   [live two-context flow](live-multiplayer-test.md) pieces: offline solo

@@ -49,16 +49,9 @@ def dirTowardFood(p: Player, food: Set[(Int, Int)], dirs: Vector[(Int, Int)]): (
       Math.abs(nearest._1 - (p.x + d._1)) + Math.abs(nearest._2 - (p.y + d._2))
     }
 
-private case class ConnectionPlayer(playerId: String, userId: Option[String])
-private case class ScheduledSave(
-  userId: String,
-  player: Player,
-  previous: Option[Deferred[IO, Unit]],
-  completion: Deferred[IO, Unit]
-)
+private case class ConnectionPlayer(playerId: String)
 
 class GameState(
-  store:         PlayerStore,
   // Room mode sends snapshots to the server's single room queue; the
   // per-connection queues stay empty (they only mark live connections).
   roomOnly:      Boolean,
@@ -66,7 +59,6 @@ class GameState(
   connsRef:      Ref[IO, Map[String, Queue[IO, Option[String]]]],
   connPlayersRef: Ref[IO, Map[String, ConnectionPlayer]],
   lifecycleMutex: Mutex[IO],
-  saveTailsRef:   Ref[IO, Map[String, Deferred[IO, Unit]]],
   colorIdxRef:   Ref[IO, Int],
   foodRef:       Ref[IO, Set[(Int, Int)]],
   eatenRef:      Ref[IO, List[(Int, Int)]],
@@ -116,93 +108,40 @@ class GameState(
       _ <- connsRef.update(_ + (connId -> q))
     yield q
 
-  private def persistScheduled(save: ScheduledSave): IO[Unit] =
-    val persistLatest =
-      save.previous.traverse_(_.get) *>
-        saveTailsRef.get.map(_.get(save.userId).contains(save.completion)).flatMap {
-          case false => IO.unit
-          case true =>
-            val player = save.player
-            // Keep Overclock in the existing upgrades string so it survives reconnects
-            // without a schema change; it is stripped again on load.
-            val persistedUpgrades =
-              player.upgrades ++
-                (if player.overclock > 0 then Set(s"overclock:${player.overclock}") else Set.empty) ++
-                (if player.prestige > 0 then Set(s"prestige:${player.prestige}") else Set.empty)
-            store.save(
-              save.userId,
-              player.x,
-              player.y,
-              player.points,
-              persistedUpgrades
-            )
-        }
-
-    IO.uncancelable(_ => persistLatest).guarantee {
-      save.completion.complete(()).void *>
-        saveTailsRef.update { tails =>
-          if tails.get(save.userId).contains(save.completion) then tails - save.userId
-          else tails
-        }
-    }
-
   /**
-   * Drop a connection. Signed-in players stay as away bodies. Set `keepGuests`
-   * for rooms so a guest body can return during the reconnect window; solo
-   * keeps the default of removing a guest at once.
+   * Drop a connection. Set `keepGuests` for rooms so the body stays away and
+   * can return during the reconnect window; solo keeps the default of removing
+   * it at once.
    */
   def disconnect(connId: String, keepGuests: Boolean = false): IO[Unit] =
     IO.uncancelable { _ =>
       for
         queue <- connsRef.modify(conns => (conns - connId, conns.get(connId)))
         _     <- queue.traverse_(_.tryOffer(None).void)
-        result <- lifecycleMutex.lock.surround {
-                    for
-                      finalConnection <- connPlayersRef.modify { connections =>
-                                           val connection = connections.get(connId)
-                                           val remaining  = connections - connId
-                                           val isLast     = connection.filterNot { current =>
-                                             remaining.values.exists(_.playerId == current.playerId)
-                                           }
-                                           (remaining, isLast)
-                                         }
-                      result <- finalConnection match
-                                  case None => IO.pure((false, Option.empty[(String, Player)]))
-                                  case Some(connection) =>
-                                    playersRef.modify { players =>
-                                      players.get(connection.playerId) match
-                                        case None =>
-                                          (players, (false, Option.empty[(String, Player)]))
-                                        case Some(player) =>
-                                          connection.userId match
-                                            case Some(userId) =>
-                                              val next = players.updated(
-                                                connection.playerId,
-                                                player.copy(online = false)
-                                              )
-                                              (next, (true, Some((userId, player))))
-                                            case None if keepGuests =>
-                                              val next = players.updated(
-                                                connection.playerId,
-                                                player.copy(online = false)
-                                              )
-                                              (next, (true, None))
-                                            case None =>
-                                              (players - connection.playerId, (true, None))
-                                    }
-                      (changed, save) = result
-                      scheduled <- save.traverse { case (userId, player) =>
-                                     for
-                                       completion <- Deferred[IO, Unit]
-                                       previous <- saveTailsRef.modify { tails =>
-                                                     (tails.updated(userId, completion), tails.get(userId))
-                                                   }
-                                     yield ScheduledSave(userId, player, previous, completion)
-                                   }
-                    yield (changed, scheduled)
-                  }
-        (changed, scheduled) = result
-        _ <- scheduled.traverse_(persistScheduled)
+        changed <- lifecycleMutex.lock.surround {
+                     for
+                       finalConnection <- connPlayersRef.modify { connections =>
+                                            val connection = connections.get(connId)
+                                            val remaining  = connections - connId
+                                            val isLast     = connection.filterNot { current =>
+                                              remaining.values.exists(_.playerId == current.playerId)
+                                            }
+                                            (remaining, isLast)
+                                          }
+                       changed <- finalConnection match
+                                    case None => IO.pure(false)
+                                    case Some(connection) =>
+                                      playersRef.modify { players =>
+                                        players.get(connection.playerId) match
+                                          case None => (players, false)
+                                          case Some(player) =>
+                                            if keepGuests then
+                                              (players.updated(connection.playerId, player.copy(online = false)), true)
+                                            else
+                                              (players - connection.playerId, true)
+                                      }
+                     yield changed
+                   }
         _ <- if changed then broadcastCurrent() else IO.unit
       yield ()
     }
@@ -216,23 +155,16 @@ class GameState(
     }.flatTap(removed => if removed then broadcastCurrent() else IO.unit)
 
   def handle(connId: String, msg: ClientMsg): IO[Unit] = msg match
-    case ClientMsg.Join(name, clientId, userId, claimedPrestige, _, _, _) =>
-      val playerId = if userId.nonEmpty then userId
-                     else if clientId.nonEmpty then clientId
-                     else connId
+    case ClientMsg.Join(name, clientId, _, claimedPrestige, _, _, _) =>
+      val playerId = if clientId.nonEmpty then clientId else connId
       for
-        alreadyLoaded <- playersRef.get.map(_.contains(playerId))
-        saved         <- if alreadyLoaded then IO.pure(None) else store.load(userId)
         joined <- lifecycleMutex.lock.surround {
           for
             stillConnected <- connsRef.get.map(_.contains(connId))
             joined <- if !stillConnected then IO.pure(false)
                       else
                         for
-                          _ <- connPlayersRef.update(_.updated(
-                                 connId,
-                                 ConnectionPlayer(playerId, Option(userId).filter(_.nonEmpty))
-                               ))
+                          _ <- connPlayersRef.update(_.updated(connId, ConnectionPlayer(playerId)))
                           allPlayers  <- playersRef.get
                           existing     = allPlayers.get(playerId)
                           foodNow     <- foodRef.get
@@ -247,31 +179,13 @@ class GameState(
                                      safeName = name.take(12).trim match
                                        case "" => "Player"
                                        case n  => n
-                                     spawnPos  = spawnOne(allPlayers, foodNow ++ monstersNow.map(m => (m.x, m.y))).getOrElse((GRID_W / 2, GRID_H / 2))
-                                     savedPos  = saved.filter { s =>
-                                                   allPlayers.values.forall(p => p.x != s.x || p.y != s.y) &&
-                                                   !foodNow.contains((s.x, s.y)) &&
-                                                   !monstersNow.exists(m => m.x == s.x && m.y == s.y)
-                                                 }.map(s => (s.x, s.y))
-                                     pos       = savedPos.getOrElse(spawnPos)
-                                     sx        = pos._1
-                                     sy        = pos._2
-                                     sp        = saved.map(_.points).getOrElse(0)
-                                     // A saved "overclock:<level>" token preserves the repeatable
-                                     // upgrade without a database migration; strip it before play.
-                                     rawUpgrades = saved.map(_.upgrades).getOrElse("").split(",").filter(_.nonEmpty).toSet
-                                     savedOverclock = rawUpgrades.collectFirst {
-                                       case u if u.startsWith("overclock:") => u.stripPrefix("overclock:").toIntOption
-                                     }.flatten.getOrElse(0)
-                                     savedPrestige = rawUpgrades.collectFirst {
-                                       case u if u.startsWith("prestige:") => u.stripPrefix("prestige:").toIntOption
-                                     }.flatten.getOrElse(0)
-                                     // Guests report their local prestige; logged-in players
-                                     // always load the value stored for their account.
-                                     prestige  = Math.max(savedPrestige, if userId.isEmpty then Math.max(0, claimedPrestige) else 0)
-                                     su        = rawUpgrades.filterNot(u => u.startsWith("overclock:") || u.startsWith("prestige:"))
-                                     p         = Player(playerId, sx, sy, color, safeName, online = true, points = sp, upgrades = su, combo = 0, lastEatTick = -1000, lastHitTick = -1000, overclock = savedOverclock, prestige = prestige)
-                                     _        <- playersRef.update(_.updated(playerId, p))
+                                     pos = spawnOne(allPlayers, foodNow ++ monstersNow.map(m => (m.x, m.y)))
+                                       .getOrElse((GRID_W / 2, GRID_H / 2))
+                                     // The protocol keeps the legacy userId field for wire
+                                     // compatibility, but play is guest-only.
+                                     prestige = Math.max(0, claimedPrestige)
+                                     p = Player(playerId, pos._1, pos._2, color, safeName, online = true, points = 0, upgrades = Set.empty, combo = 0, lastEatTick = -1000, lastHitTick = -1000, prestige = prestige)
+                                     _ <- playersRef.update(_.updated(playerId, p))
                                    yield ()
                         yield true
           yield joined
@@ -888,13 +802,12 @@ class GameState(
     yield ()
 
 object GameState:
-  def make(store: PlayerStore, roomOnly: Boolean = false): IO[GameState] =
+  def make(roomOnly: Boolean = false): IO[GameState] =
     for
       players    <- Ref.of[IO, Map[String, Player]](Map.empty)
       conns      <- Ref.of[IO, Map[String, Queue[IO, Option[String]]]](Map.empty)
       connPlayers <- Ref.of[IO, Map[String, ConnectionPlayer]](Map.empty)
       lifecycle  <- Mutex[IO]
-      saveTails  <- Ref.of[IO, Map[String, Deferred[IO, Unit]]](Map.empty)
       colorIdx   <- Ref.of[IO, Int](0)
       food       <- Ref.of[IO, Set[(Int, Int)]](initialFood(FOOD_COUNT))
       eaten      <- Ref.of[IO, List[(Int, Int)]](Nil)
@@ -904,4 +817,4 @@ object GameState:
       tickCount  <- Ref.of[IO, Int](0)
       stats      <- Ref.of[IO, RunStats](RunStats())
       claimed    <- Ref.of[IO, Set[String]](Set.empty)
-    yield GameState(store, roomOnly, players, conns, connPlayers, lifecycle, saveTails, colorIdx, food, eaten, wandered, monsters, tickCount, stats, claimed)
+    yield GameState(roomOnly, players, conns, connPlayers, lifecycle, colorIdx, food, eaten, wandered, monsters, tickCount, stats, claimed)
