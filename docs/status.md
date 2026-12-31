@@ -2,12 +2,10 @@
 
 ## Start here
 
-At the **2026-12-29 UTC** checkpoint, [main](https://github.com/qayshp/GridClickerGame/tree/main)
-was `517eead`. **`codex/unify-handoff` is the integration candidate**, not a
-release. It combines five development PRs and the two applicable dependency
-updates. Use that branch to continue the combined work while it remains
-unmerged. Compare with the last [deploy jobs](#what-is-live), not just
-the current tip of main. Check that `origin` is
+Start from [main](https://github.com/qayshp/GridClickerGame/tree/main).
+It incorporated `codex/unify-handoff` at `65f2b71` on **2026-12-30 UTC**.
+Compare the [dependency checkpoint](#dependency-checkpoint) with the
+current branch and the last [deploy jobs](#what-is-live). Check that `origin` is
 [upstream](https://github.com/qayshp/GridClickerGame) before fetching:
 
 ```sh
@@ -18,7 +16,7 @@ git ls-remote --symref origin HEAD 'refs/heads/*'
 git fetch --no-prune origin '+refs/heads/*:refs/remotes/origin/*'
 git branch -avv
 git log --left-right --oneline HEAD...origin/main
-git branch -r --contains ac3202e
+git branch -r --contains 472420a
 ```
 
 A cached tracking ref can outlive a remote branch.
@@ -26,9 +24,32 @@ Check [pulls](https://github.com/qayshp/GridClickerGame/pulls),
 [issues](https://github.com/qayshp/GridClickerGame/issues) and
 [Actions](https://github.com/qayshp/GridClickerGame/actions) for newer or
 squash-merged work. Preserve local changes. For a clean review use an unused
-path, e.g. `git worktree add --detach ../pixel-review origin/codex/unify-handoff`
-if still advertised. Follow [setup](../README.md#development) and
+path, e.g. `git worktree add --detach ../pixel-review origin/main`.
+Follow [setup](../README.md#development) and
 [tests](../README.md#tests) in **that checkout**.
+
+## Dependency checkpoint
+
+**2026-12-31 UTC, local macOS arm64, Node 22.24.0, pnpm 10.34.9, JDK 21:**
+full `pnpm audit` found five advisories on `65f2b71`, four on
+[#22](https://github.com/qayshp/GridClickerGame/pull/22) alone (`04a30f3`)
+and zero on `472420a`. The frontend's development dependency chain now
+resolves to Vite 7.3.8 → PostCSS 8.5.35 → Nano ID 3.3.20. PostCSS
+also requires source-map-js ^1.3.0. Frozen install, `pnpm build`, both
+Scala compiles, assembly, 38 shared, 18 server and 19 browser tests passed
+without skips. These checks do not establish deployment or GitHub alert state.
+
+The [PostCSS](https://github.com/qayshp/GridClickerGame/actions/runs/52645435573)
+and [Nano ID](https://github.com/qayshp/GridClickerGame/actions/runs/52645435395)
+jobs reported no upgrade even though pnpm exited successfully. Replaying their
+versioned selectors on `65f2b71` left the lockfile unchanged: the
+[pnpm 10.34.9 matcher](https://github.com/pnpm/pnpm/blob/aa97047a81b4a7ed41f9a2f5479555ed7f7685b6/pkg-manager/plugin-commands-installation/src/update/index.ts#L305-L309)
+only looks for indirect updates with unversioned names. For this case,
+`pnpm update postcss nanoid -r --lockfile-only` honored the parent ranges.
+Inspect the diff and `pnpm why -r vite postcss nanoid`, keep the 24-hour
+release delay, then run a frozen install and **full** audit (production-only
+misses these). After landing, check [Dependabot](https://github.com/qayshp/GridClickerGame/security/dependabot)
+for alerts 7, 12, 13, 14 and 61 and verify both deployments below.
 
 ## What is combined
 
@@ -40,8 +61,8 @@ comments and the actual diff if a PR description disagrees.
 |---|---|
 | CI and releases | [#17](https://github.com/qayshp/GridClickerGame/pull/17) retries Chromium installation and warns on skipped deploys. [#19](https://github.com/qayshp/GridClickerGame/pull/19) stamps client/server builds and compares them. [#21](https://github.com/qayshp/GridClickerGame/pull/21) updates Actions. |
 | Room tests | [#18](https://github.com/qayshp/GridClickerGame/pull/18) adds [two browser contexts](../e2e/rooms.spec.ts). The deterministic gift test moved to [RoomGiftSuite](../game/server/src/test/scala/game/server/RoomGiftSuite.scala) to avoid depending on the old storage API. |
-| Guest-only play | Per [decision #15](https://github.com/qayshp/GridClickerGame/issues/15), [#20](https://github.com/qayshp/GridClickerGame/pull/20) removes the disconnected Replit API, database, login and finally the storage hook (`9a21a79`). On main these still exist but do not save rooms. The combined registry also ignores legacy `Join.userId` on entry and resume; retain the wire field. |
-| Dependencies | [#6](https://github.com/qayshp/GridClickerGame/pull/6) source-map-js 1.2.2 and [#8](https://github.com/qayshp/GridClickerGame/pull/8) Vite 7.3.7 remain. The other eight open bumps target packages absent from this lockfile. Recheck [#16](https://github.com/qayshp/GridClickerGame/issues/16) against **main after adoption** before closing anything. |
+| Guest-only play | Per [decision #15](https://github.com/qayshp/GridClickerGame/issues/15), [#20](https://github.com/qayshp/GridClickerGame/pull/20) removes the disconnected Replit API, database, login and finally the storage hook (`9a21a79`). The registry also ignores legacy `Join.userId` on entry and resume; retain the wire field. |
+| Dependencies | [#6](https://github.com/qayshp/GridClickerGame/pull/6) and [#8](https://github.com/qayshp/GridClickerGame/pull/8) updated source-map-js and Vite at integration. Eight older bumps targeted packages no longer in the lockfile (see [#16](https://github.com/qayshp/GridClickerGame/issues/16)). |
 
 **Other work checked:** no unpublished source found in the two original local
 worktrees, stash or unreachable Git history. Ignored dependencies, builds,
@@ -88,9 +109,16 @@ This is not an inventory of other machines or private cloud workspaces.
 
 ## What is live
 
+- **2026-12-30 UTC, `65f2b71`:** [CI](https://github.com/qayshp/GridClickerGame/actions/runs/52645054821),
+  [Pages](https://github.com/qayshp/GridClickerGame/actions/runs/52645411442),
+  [Fly](https://github.com/qayshp/GridClickerGame/actions/runs/52645411493)
+  and both [verification](https://github.com/qayshp/GridClickerGame/actions/runs/52645727574)
+  [runs](https://github.com/qayshp/GridClickerGame/actions/runs/52645765402)
+  passed. Both public build markers matched and the socket pointed to Fly.
+  This supersedes the unstamped baseline below; recheck before relying on it.
 - **2026-12-29, public HTTP reads:** [Pages](https://qayshp.github.io/GridClickerGame/)
   had the Fly socket URL and room bar; [Fly health](https://pixel-grid-rooms.fly.dev/healthz)
-  returned `ok`. Neither exposed a build SHA. **Last successful deploy jobs:
+  returned `ok`. Neither exposed a build SHA. **Deploy jobs then:
   `517eead`**, not proof of current bytes, a browser's cache or Fly machine
   count. An authorized maintainer can check the app's release, image and
   single running machine in the Fly dashboard, and the Pages deployment
@@ -110,13 +138,13 @@ This is not an inventory of other machines or private cloud workspaces.
   still served solo-only HTML on Dec 29. Exact revisions unknown. No
   scheduled publish; see [deployment](../README.md#deployment). CI runs
   on branch pushes and PRs. Main CI completion triggers Pages and Fly;
-  the candidate adds verification after successful workflows. No cron in
+  verification follows successful deployment workflows. No cron in
   these repository workflows.
 
 ## Where to resume
 
-- **Integration:** compare against current main, recheck branch CI and the
-  [individual reviews](https://github.com/qayshp/GridClickerGame/pulls).
+- **Updates:** compare against current main, recheck branch CI and the
+  [open PRs](https://github.com/qayshp/GridClickerGame/pulls).
   Get owner approval before landing: a main push can reset rooms. After an
   authorized rollout check both deploy jobs, the expected full SHA on
   both endpoints and the socket URL ([#12](https://github.com/qayshp/GridClickerGame/issues/12)).
